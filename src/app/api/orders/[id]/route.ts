@@ -3,6 +3,7 @@ import { updateOrderStatus } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/auth';
 import type { OrderStatus } from '@/lib/types';
 import { sendOrderStatusEmail } from '@/lib/email';
+import { notifyCustomerOrderTelegram } from '@/lib/telegram';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +29,7 @@ export async function PATCH(
     if (order.customer_email) {
       void sendOrderStatusEmail(order);
     }
+    void notifyCustomerOrderTelegram(order);
     return NextResponse.json({ order });
   } catch (err) {
     return NextResponse.json(

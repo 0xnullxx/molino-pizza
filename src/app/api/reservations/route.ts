@@ -3,6 +3,7 @@ import { createReservation, getSettings, listReservations } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/auth';
 import { sendNtfyNotification } from '@/lib/notify';
 import { sendReservationReceivedEmail } from '@/lib/email';
+import { notifyAdminReservationTelegram } from '@/lib/telegram';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,6 +64,7 @@ export async function POST(request: Request) {
     if (reservation.customer_email) {
       void sendReservationReceivedEmail(reservation);
     }
+    void notifyAdminReservationTelegram(reservation);
 
     return NextResponse.json({ reservation }, { status: 201 });
   } catch (err) {

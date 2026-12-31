@@ -1,5 +1,14 @@
 import { isAdminAuthenticated } from '@/lib/auth';
-import { getMenuItems, getSettings, listInventory, listOrders, listReservations } from '@/lib/db';
+import {
+  getMenuItems,
+  getSettings,
+  listInventory,
+  listLoyaltyAccounts,
+  listOrders,
+  listPromoCodes,
+  listReservations,
+  listTelegramSubscribers,
+} from '@/lib/db';
 import { AdminDashboard } from '@/components/AdminDashboard';
 
 export const dynamic = 'force-dynamic';
@@ -15,6 +24,10 @@ export default async function AdminPage() {
         initialReservations={[]}
         initialMenu={[]}
         initialInventory={[]}
+        initialPromos={[]}
+        initialLoyalty={[]}
+        telegramSubscribersCount={0}
+        telegramConfigured={Boolean(process.env.TELEGRAM_BOT_TOKEN)}
         initialSettings={getSettings()}
       />
     );
@@ -27,6 +40,10 @@ export default async function AdminPage() {
       initialReservations={listReservations()}
       initialMenu={getMenuItems(false)}
       initialInventory={listInventory()}
+      initialPromos={listPromoCodes()}
+      initialLoyalty={listLoyaltyAccounts()}
+      telegramSubscribersCount={listTelegramSubscribers().length}
+      telegramConfigured={Boolean(process.env.TELEGRAM_BOT_TOKEN)}
       initialSettings={getSettings()}
     />
   );

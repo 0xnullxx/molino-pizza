@@ -1,4 +1,4 @@
-export type MenuCategory = 'signatures' | 'classiques' | 'desserts' | 'boissons';
+export type MenuCategory = 'formules' | 'signatures' | 'classiques' | 'desserts' | 'boissons';
 
 export interface MenuItem {
   id: number;
@@ -39,6 +39,8 @@ export interface OrderItem {
 
 export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'completed' | 'cancelled';
 export type OrderType = 'pickup' | 'delivery';
+export type PaymentMethod = 'onsite' | 'stripe';
+export type PaymentStatus = 'unpaid' | 'paid';
 
 export interface Order {
   id: number;
@@ -51,6 +53,11 @@ export interface Order {
   requested_time: string;
   items: OrderItem[];
   total: number;
+  promo_code: string;
+  discount_amount: number;
+  payment_method: PaymentMethod;
+  payment_status: PaymentStatus;
+  telegram_chat_id: string;
   notes: string;
   status: OrderStatus;
   created_at: string;
@@ -78,6 +85,24 @@ export interface InventoryItem {
   quantity: number;
   unit: string;
   min_threshold: number;
+  updated_at: string;
+}
+
+export interface PromoCode {
+  id: number;
+  code: string;
+  discount_percent: number;
+  min_order: number;
+  active: number;
+  uses_count: number;
+  created_at: string;
+}
+
+export interface LoyaltyAccount {
+  phone: string;
+  customer_name: string;
+  pizzas_count: number;
+  rewards_earned: number;
   updated_at: string;
 }
 

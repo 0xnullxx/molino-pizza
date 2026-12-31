@@ -28,13 +28,21 @@ import {
   Mail,
   Bell,
   Receipt,
+  Tag,
+  QrCode,
+  Monitor,
+  Send,
+  Award,
+  Printer,
 } from 'lucide-react';
 import type {
   InventoryItem,
+  LoyaltyAccount,
   MenuCategory,
   MenuItem,
   Order,
   OrderStatus,
+  PromoCode,
   Reservation,
   ReservationStatus,
   StoreSettings,
@@ -47,10 +55,14 @@ interface AdminDashboardProps {
   initialReservations: Reservation[];
   initialMenu: MenuItem[];
   initialInventory: InventoryItem[];
+  initialPromos: PromoCode[];
+  initialLoyalty: LoyaltyAccount[];
+  telegramSubscribersCount: number;
+  telegramConfigured: boolean;
   initialSettings: StoreSettings;
 }
 
-type TabKey = 'orders' | 'reservations' | 'inventory' | 'menu' | 'settings';
+type TabKey = 'orders' | 'reservations' | 'inventory' | 'marketing' | 'menu' | 'settings';
 
 const ORDER_STATUS_META: Record<OrderStatus, { label: string; badge: string }> = {
   pending: { label: 'Nouvelle', badge: 'bg-[#b93824]/15 text-[#942919] border-[#b93824]/30' },
@@ -105,6 +117,10 @@ export function AdminDashboard({
   initialReservations,
   initialMenu,
   initialInventory,
+  initialPromos,
+  initialLoyalty,
+  telegramSubscribersCount,
+  telegramConfigured,
   initialSettings,
 }: AdminDashboardProps) {
   const [authenticated, setAuthenticated] = useState(initialAuthenticated);
@@ -118,6 +134,11 @@ export function AdminDashboard({
   const [reservations, setReservations] = useState<Reservation[]>(initialReservations);
   const [menu, setMenu] = useState<MenuItem[]>(initialMenu);
   const [inventory, setInventory] = useState<InventoryItem[]>(initialInventory);
+  const [promos, setPromos] = useState<PromoCode[]>(initialPromos);
+  const [loyalty, setLoyalty] = useState<LoyaltyAccount[]>(initialLoyalty);
+  const [tgSubsCount, setTgSubsCount] = useState<number>(telegramSubscribersCount);
+  const [tgBroadcastMsg, setTgBroadcastMsg] = useState('');
+  const [newPromo, setNewPromo] = useState({ code: '', discount_percent: '10', min_order: '15' });
   const [settings, setSettings] = useState<StoreSettings>(initialSettings);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState('');
@@ -149,22 +170,26 @@ export function AdminDashboard({
   const fetchAll = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [ordRes, resRes, menuRes, invRes, setRes] = await Promise.all([
+      const [ordRes, resRes, menuRes, invRes, promoRes, loyRes, setRes] = await Promise.all([
         fetch('/api/orders'),
         fetch('/api/reservations'),
         fetch('/api/menu?all=1'),
         fetch('/api/inventory'),
+        fetch('/api/promos'),
+        fetch('/api/loyalty'),
         fetch('/api/settings'),
       ]);
       if (ordRes.status === 401) {
         setAuthenticated(false);
         return;
       }
-      const [ordData, resData, menuData, invData, setData] = await Promise.all([
+      const [ordData, resData, menuData, invData, promoData, loyData, setData] = await Promise.all([
         ordRes.json(),
         resRes.json(),
         menuRes.json(),
         invRes.json(),
+        promoRes.json(),
+        loyRes.json(),
         setRes.json(),
       ]);
       const nextOrders: Order[] = ordData.orders || [];
@@ -178,6 +203,8 @@ export function AdminDashboard({
       setReservations(resData.reservations || []);
       setMenu(menuData.items || []);
       setInventory(invData.items || []);
+      setPromos(promoData.promos || []);
+      setLoyalty(loyData.accounts || []);
       if (setData.settings) setSettings(setData.settings);
     } finally {
       setRefreshing(false);
@@ -365,6 +392,63 @@ export function AdminDashboard({
     }
   }
 
+  async function handleCreatePromo(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch('/api/promos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: newPromo.code,
+        discount_percent: Number(newPromo.discount_percent),
+        min_order: Number(newPromo.min_order),
+      }),
+    });
+    if (res.ok) {
+      const { promo } = await res.json();
+      setPromos((prev) => [promo, ...prev]);
+      setNewPromo({ code: '', discount_percent: '10', min_order: '15' });
+      showToast(`Code promo ${promo.code} créé`);
+    }
+  }
+
+  async function handleTogglePromo(promo: PromoCode) {
+    const res = await fetch(`/api/promos/${promo.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: !promo.active }),
+    });
+    if (res.ok) {
+      const { promo: updated } = await res.json();
+      setPromos((prev) => prev.map((p) => (p.id === promo.id ? updated : p)));
+    }
+  }
+
+  async function handleDeletePromo(promo: PromoCode) {
+    const res = await fetch(`/api/promos/${promo.id}`, { method: 'DELETE' });
+    if (res.ok) {
+      setPromos((prev) => prev.filter((p) => p.id !== promo.id));
+      showToast(`Code ${promo.code} supprimé`);
+    }
+  }
+
+  async function handleTelegramBroadcast(e: React.FormEvent) {
+    e.preventDefault();
+    if (!tgBroadcastMsg.trim()) return;
+    const res = await fetch('/api/telegram/broadcast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: tgBroadcastMsg }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setTgBroadcastMsg('');
+      setTgSubsCount(data.total ?? tgSubsCount);
+      showToast(`Actu envoyée à ${data.sent}/${data.total} abonné(s) Telegram !`);
+    } else {
+      showToast(data.error || 'Erreur diffusion Telegram');
+    }
+  }
+
   async function testNtfy() {
     if (!settings.ntfy_topic.trim()) {
       showToast('Renseignez d’abord un nom de topic ntfy.');
@@ -479,6 +563,13 @@ export function AdminDashboard({
           </div>
 
           <div className="flex items-center gap-2">
+            <Link
+              href="/admin/kds"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#b93824] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#cf422c]"
+            >
+              <Monitor className="h-3.5 w-3.5" />
+              <span>Écran Cuisine</span>
+            </Link>
             <button
               type="button"
               onClick={() => void fetchAll()}
@@ -575,6 +666,7 @@ export function AdminDashboard({
               count: lowStockItems.length > 0 ? lowStockItems.length : undefined,
               alert: lowStockItems.length > 0,
             },
+            { key: 'marketing' as TabKey, label: 'Promos & Fidélité', icon: Tag },
             { key: 'menu' as TabKey, label: 'La Carte', icon: UtensilsCrossed, count: menu.length },
             { key: 'settings' as TabKey, label: 'Service & Notifs', icon: Settings },
           ].map((item) => {
@@ -1011,6 +1103,198 @@ export function AdminDashboard({
                   </div>
                 );
               })}
+            </div>
+          </section>
+        )}
+
+        {/* TAB: PROMOS, QR CODE, LOYALTY & TELEGRAM */}
+        {tab === 'marketing' && (
+          <section className="mt-6 grid gap-6 lg:grid-cols-12">
+            {/* Printable Box QR Code Flyer */}
+            <div className="rounded-2xl border border-[#e5d8c8] bg-white p-6 lg:col-span-5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <QrCode className="h-5 w-5 text-[#b93824]" />
+                  <h2 className="font-editorial text-2xl font-semibold">QR Code Boîtes à Pizza</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#1a1412] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#b93824]"
+                >
+                  <Printer className="h-3.5 w-3.5" /> Imprimer
+                </button>
+              </div>
+              <p className="mt-2 text-xs text-[#665850]">
+                À coller sur les boîtes Uber Eats / Deliveroo pour convertir les clients en
+                commandes directes sans commission.
+              </p>
+
+              <div className="mt-4 rounded-2xl border-2 border-dashed border-[#d8c8b6] bg-[#faf6f0] p-5 text-center">
+                <p className="font-editorial text-2xl font-bold text-[#1a1412]">Molino Pizza</p>
+                <p className="mt-1 text-xs font-semibold uppercase tracking-wider text-[#b93824]">
+                  -10 % sur votre prochaine commande directe
+                </p>
+                <div className="mx-auto my-4 inline-block rounded-2xl bg-white p-3 shadow-xs">
+                  <img
+                    src="/api/qrcode"
+                    alt="QR Code Molino Pizza -10%"
+                    className="h-44 w-44"
+                  />
+                </div>
+                <p className="text-xs font-bold text-[#1a1412]">
+                  Code : <span className="rounded bg-[#1a1412] px-2 py-0.5 font-mono text-[#e5a862]">DIRECT10</span>
+                </p>
+                <p className="mt-1 text-[11px] text-[#665850]">
+                  molino.loannvnrr.fr · 5 Rue Sauffroy, Paris 17e
+                </p>
+              </div>
+            </div>
+
+            {/* Promo Codes + Loyalty + Telegram Broadcast */}
+            <div className="space-y-6 lg:col-span-7">
+              <div className="rounded-2xl border border-[#e5d8c8] bg-white p-5">
+                <h2 className="font-editorial text-2xl font-semibold">Codes Promo</h2>
+                <form onSubmit={handleCreatePromo} className="mt-3 grid gap-2.5 sm:grid-cols-4">
+                  <input
+                    type="text"
+                    required
+                    placeholder="CODE (ex. PIZZA15)"
+                    value={newPromo.code}
+                    onChange={(e) => setNewPromo({ ...newPromo, code: e.target.value.toUpperCase() })}
+                    className="min-h-[40px] rounded-xl border border-[#dfd1c0] px-3 text-sm font-mono uppercase"
+                  />
+                  <input
+                    type="number"
+                    min="1"
+                    max="80"
+                    required
+                    placeholder="% remise"
+                    value={newPromo.discount_percent}
+                    onChange={(e) => setNewPromo({ ...newPromo, discount_percent: e.target.value })}
+                    className="min-h-[40px] rounded-xl border border-[#dfd1c0] px-3 text-sm"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="Min (€)"
+                    value={newPromo.min_order}
+                    onChange={(e) => setNewPromo({ ...newPromo, min_order: e.target.value })}
+                    className="min-h-[40px] rounded-xl border border-[#dfd1c0] px-3 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-[40px] cursor-pointer rounded-xl bg-[#b93824] px-4 text-xs font-semibold text-white hover:bg-[#942919]"
+                  >
+                    + Créer
+                  </button>
+                </form>
+
+                <div className="mt-4 divide-y divide-[#efe6db]">
+                  {promos.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
+                      <div>
+                        <span className="font-mono font-bold text-[#1a1412]">{p.code}</span>
+                        <span className="ml-2 text-xs text-[#665850]">
+                          -{p.discount_percent}% (min {p.min_order} €) · {p.uses_count} utilisation(s)
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleTogglePromo(p)}
+                          className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold ${
+                            p.active ? 'bg-emerald-100 text-emerald-900' : 'bg-stone-200 text-stone-700'
+                          }`}
+                        >
+                          {p.active ? 'Actif' : 'Pause'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeletePromo(p)}
+                          className="cursor-pointer text-[#8c7b6f] hover:text-rose-700"
+                          aria-label={`Supprimer ${p.code}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Loyalty Clients */}
+              <div className="rounded-2xl border border-[#e5d8c8] bg-white p-5">
+                <div className="flex items-center gap-2">
+                  <Award className="h-5 w-5 text-[#b8863b]" />
+                  <h2 className="font-editorial text-2xl font-semibold">
+                    Fidélité clients (10ᵉ pizza offerte)
+                  </h2>
+                </div>
+                {loyalty.length === 0 ? (
+                  <p className="mt-3 text-xs text-[#665850]">
+                    Les clients apparaîtront ici automatiquement dès leur première commande en ligne.
+                  </p>
+                ) : (
+                  <div className="mt-3 divide-y divide-[#efe6db]">
+                    {loyalty.map((acc) => (
+                      <div key={acc.phone} className="flex items-center justify-between py-2.5 text-sm">
+                        <div>
+                          <p className="font-semibold text-[#1a1412]">{acc.customer_name || acc.phone}</p>
+                          <p className="text-xs text-[#665850]">{acc.phone}</p>
+                        </div>
+                        <div className="text-right">
+                          <span className="rounded-full bg-[#faf6f0] px-3 py-1 text-xs font-bold tabular-nums text-[#1a1412]">
+                            {acc.pizzas_count % 10} / 10 pizzas
+                          </span>
+                          {acc.rewards_earned > 0 && (
+                            <p className="mt-1 text-[11px] font-semibold text-[#35543b]">
+                              {acc.rewards_earned} pizza(s) offerte(s) gagnée(s)
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Telegram Actus Broadcast */}
+              <div className="rounded-2xl border border-[#e5d8c8] bg-white p-5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Send className="h-4 w-4 text-sky-600" />
+                    <h2 className="font-editorial text-2xl font-semibold">
+                      Actus & Promos Telegram ({tgSubsCount} abonné{tgSubsCount > 1 ? 's' : ''})
+                    </h2>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      telegramConfigured
+                        ? 'bg-emerald-100 text-emerald-900'
+                        : 'bg-amber-100 text-amber-900'
+                    }`}
+                  >
+                    {telegramConfigured ? 'Bot actif' : 'Token à ajouter dans Coolify'}
+                  </span>
+                </div>
+                <form onSubmit={handleTelegramBroadcast} className="mt-3 space-y-2.5">
+                  <textarea
+                    rows={2}
+                    placeholder="Ex. Ce vendredi soir chez Molino : -15% avec le code BIENVENUE15 !"
+                    value={tgBroadcastMsg}
+                    onChange={(e) => setTgBroadcastMsg(e.target.value)}
+                    className="w-full rounded-xl border border-[#dfd1c0] p-3 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!telegramConfigured}
+                    className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full bg-sky-600 px-5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-45"
+                  >
+                    <Send className="h-3.5 w-3.5" /> Diffuser aux clients Telegram
+                  </button>
+                </form>
+              </div>
             </div>
           </section>
         )}

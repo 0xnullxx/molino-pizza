@@ -3,6 +3,7 @@ import { createOrder, getSettings, listOrders } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/auth';
 import { sendNtfyNotification } from '@/lib/notify';
 import { sendOrderReceiptEmail } from '@/lib/email';
+import { notifyAdminOrderTelegram } from '@/lib/telegram';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,13 +45,15 @@ export async function POST(request: Request) {
       );
     }
 
-    const order = createOrder({
+    const { order, loyalty } = createOrder({
       customer_name: String(body.customer_name),
       customer_phone: String(body.customer_phone),
       customer_email: body.customer_email ? String(body.customer_email) : '',
       order_type: body.order_type === 'delivery' ? 'delivery' : 'pickup',
       delivery_address: body.delivery_address ? String(body.delivery_address) : '',
       requested_time: body.requested_time ? String(body.requested_time) : 'Dès que possible',
+      promo_code: body.promo_code ? String(body.promo_code) : '',
+      payment_method: body.payment_method === 'stripe' ? 'stripe' : 'onsite',
       items: body.items,
       notes: body.notes ? String(body.notes) : '',
     });
@@ -71,8 +74,9 @@ export async function POST(request: Request) {
     if (order.customer_email) {
       void sendOrderReceiptEmail(order);
     }
+    void notifyAdminOrderTelegram(order);
 
-    return NextResponse.json({ order }, { status: 201 });
+    return NextResponse.json({ order, loyalty }, { status: 201 });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Impossible de créer la commande' },

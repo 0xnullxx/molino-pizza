@@ -3,10 +3,14 @@ import fs from 'fs';
 import path from 'path';
 import type {
   InventoryItem,
+  LoyaltyAccount,
   MenuItem,
   Order,
   OrderExtra,
   OrderItem,
+  PaymentMethod,
+  PaymentStatus,
+  PromoCode,
   Reservation,
   StoreSettings,
   Topping,
@@ -16,6 +20,14 @@ const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data');
 const DB_PATH = path.join(DATA_DIR, 'molino.db');
 
 let dbInstance: Database.Database | null = null;
+
+function safeAlter(db: Database.Database, sql: string) {
+  try {
+    db.exec(sql);
+  } catch {
+    // column already exists
+  }
+}
 
 function ensureDb(): Database.Database {
   if (dbInstance) return dbInstance;
@@ -59,6 +71,32 @@ function ensureDb(): Database.Database {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS promo_codes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code TEXT NOT NULL UNIQUE,
+      discount_percent REAL NOT NULL DEFAULT 10,
+      min_order REAL NOT NULL DEFAULT 0,
+      active INTEGER NOT NULL DEFAULT 1,
+      uses_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS loyalty_accounts (
+      phone TEXT PRIMARY KEY,
+      customer_name TEXT NOT NULL DEFAULT '',
+      pizzas_count INTEGER NOT NULL DEFAULT 0,
+      rewards_earned INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS telegram_subscribers (
+      chat_id TEXT PRIMARY KEY,
+      username TEXT NOT NULL DEFAULT '',
+      first_name TEXT NOT NULL DEFAULT '',
+      subscribed INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS orders (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       order_code TEXT NOT NULL UNIQUE,
@@ -70,6 +108,11 @@ function ensureDb(): Database.Database {
       requested_time TEXT NOT NULL,
       items_json TEXT NOT NULL,
       total REAL NOT NULL,
+      promo_code TEXT NOT NULL DEFAULT '',
+      discount_amount REAL NOT NULL DEFAULT 0,
+      payment_method TEXT NOT NULL DEFAULT 'onsite',
+      payment_status TEXT NOT NULL DEFAULT 'unpaid',
+      telegram_chat_id TEXT NOT NULL DEFAULT '',
       notes TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'pending',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -95,22 +138,21 @@ function ensureDb(): Database.Database {
     );
   `);
 
-  // Safe migrations for existing v1 databases
-  try {
-    db.exec(`ALTER TABLE menu_items ADD COLUMN ingredients TEXT NOT NULL DEFAULT ''`);
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec(`ALTER TABLE menu_items ADD COLUMN image_url TEXT`);
-  } catch {
-    // column already exists
-  }
+  // Safe migrations for existing v1/v2 databases
+  safeAlter(db, `ALTER TABLE menu_items ADD COLUMN ingredients TEXT NOT NULL DEFAULT ''`);
+  safeAlter(db, `ALTER TABLE menu_items ADD COLUMN image_url TEXT`);
+  safeAlter(db, `ALTER TABLE orders ADD COLUMN promo_code TEXT NOT NULL DEFAULT ''`);
+  safeAlter(db, `ALTER TABLE orders ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0`);
+  safeAlter(db, `ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'onsite'`);
+  safeAlter(db, `ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'unpaid'`);
+  safeAlter(db, `ALTER TABLE orders ADD COLUMN telegram_chat_id TEXT NOT NULL DEFAULT ''`);
 
   seedMenuIfEmpty(db);
+  seedFormulesIfMissing(db);
   backfillMenuMetadata(db);
   seedToppingsIfEmpty(db);
   seedInventoryIfEmpty(db);
+  seedPromoCodesIfEmpty(db);
   seedSettingsIfEmpty(db);
 
   dbInstance = db;
@@ -121,7 +163,7 @@ function seedSettingsIfEmpty(db: Database.Database) {
   const defaults: Record<string, string> = {
     orders_enabled: 'true',
     reservations_enabled: 'true',
-    banner_message: '',
+    banner_message: 'Code DIRECT10 : -10 % sur votre commande directe en ligne !',
     prep_time_minutes: '20',
     hours_summary: 'Ouvert tous les soirs dès 18h30 · Lun–Mer & Dim 18h30–23h30 · Jeu–Sam 18h30–00h30',
     ntfy_topic: '',
@@ -135,6 +177,70 @@ function seedSettingsIfEmpty(db: Database.Database) {
     }
   });
   tx();
+}
+
+function seedFormulesIfMissing(db: Database.Database) {
+  const count = db
+    .prepare("SELECT COUNT(*) as c FROM menu_items WHERE category = 'formules'")
+    .get() as { c: number };
+  if (count.c > 0) return;
+
+  const formules = [
+    {
+      name: 'Formule Solo Molino',
+      category: 'formules',
+      description:
+        '1 Pizza Classique au choix + 1 Boisson (33cl/50cl) + 1 Dessert maison (Tiramisu ou Cannoli). Précisez vos choix en note.',
+      price: 21.9,
+      badge: 'Économie',
+      vegetarian: 0,
+      sort_order: 0,
+      image_url: '/images/hero-pizza.jpg',
+    },
+    {
+      name: 'Formule Duo Soirée',
+      category: 'formules',
+      description:
+        '2 Pizzas au choix (Classiques ou Signatures) + 2 Boissons + 1 Tiramisu ou Trio de Cannoli à partager. Précisez vos choix en note.',
+      price: 36.9,
+      badge: 'Populaire',
+      vegetarian: 0,
+      sort_order: 0,
+      image_url: '/images/signature-burrata.jpg',
+    },
+    {
+      name: 'Formule Famille & Amis',
+      category: 'formules',
+      description:
+        '3 Pizzas au choix + 1 Pizza au Nutella (26 cm) + 3 Boissons fraîches. Idéal pour 3 à 4 personnes.',
+      price: 54.9,
+      badge: 'À partager',
+      vegetarian: 0,
+      sort_order: 0,
+      image_url: '/images/pizza-pepperoni.jpg',
+    },
+  ];
+
+  const insert = db.prepare(`
+    INSERT INTO menu_items (name, category, description, price, badge, vegetarian, available, sort_order, ingredients, image_url)
+    VALUES (@name, @category, @description, @price, @badge, @vegetarian, 1, @sort_order, '', @image_url)
+  `);
+  const tx = db.transaction(() => {
+    for (const f of formules) insert.run(f);
+  });
+  tx();
+}
+
+function seedPromoCodesIfEmpty(db: Database.Database) {
+  const count = db.prepare('SELECT COUNT(*) as c FROM promo_codes').get() as { c: number };
+  if (count.c > 0) return;
+
+  db.prepare(
+    'INSERT OR IGNORE INTO promo_codes (code, discount_percent, min_order, active) VALUES (?, ?, ?, 1)'
+  ).run('DIRECT10', 10, 15);
+  db.prepare(
+    'INSERT OR IGNORE INTO promo_codes (code, discount_percent, min_order, active) VALUES (?, ?, ?, 1)'
+  ).run('BIENVENUE15', 15, 25);
 }
 
 const MENU_METADATA: Record<string, { ingredients: string; image_url: string | null }> = {
@@ -579,6 +685,119 @@ export function deleteMenuItem(id: number): boolean {
   return res.changes > 0;
 }
 
+// Promo codes CRUD
+export function listPromoCodes(): PromoCode[] {
+  const db = ensureDb();
+  return db.prepare('SELECT * FROM promo_codes ORDER BY id DESC').all() as PromoCode[];
+}
+
+export function validatePromoCode(rawCode: string, subtotal: number): { valid: boolean; promo?: PromoCode; discount: number; error?: string } {
+  const db = ensureDb();
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return { valid: false, discount: 0, error: 'Code vide' };
+  const promo = db
+    .prepare('SELECT * FROM promo_codes WHERE UPPER(code) = ? AND active = 1')
+    .get(code) as PromoCode | undefined;
+  if (!promo) return { valid: false, discount: 0, error: 'Code promo invalide ou expiré.' };
+  if (subtotal < promo.min_order) {
+    return {
+      valid: false,
+      discount: 0,
+      error: `Minimum de commande de ${promo.min_order.toFixed(2).replace('.', ',')} € requis.`,
+    };
+  }
+  const discount = Number(((subtotal * promo.discount_percent) / 100).toFixed(2));
+  return { valid: true, promo, discount };
+}
+
+export function createPromoCode(data: { code: string; discount_percent: number; min_order: number }): PromoCode {
+  const db = ensureDb();
+  const cleanCode = data.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const info = db
+    .prepare('INSERT INTO promo_codes (code, discount_percent, min_order, active) VALUES (?, ?, ?, 1)')
+    .run(cleanCode, Math.max(1, Math.min(80, Number(data.discount_percent) || 10)), Math.max(0, Number(data.min_order) || 0));
+  return db.prepare('SELECT * FROM promo_codes WHERE id = ?').get(info.lastInsertRowid) as PromoCode;
+}
+
+export function togglePromoCode(id: number, active: boolean): PromoCode | null {
+  const db = ensureDb();
+  db.prepare('UPDATE promo_codes SET active = ? WHERE id = ?').run(active ? 1 : 0, id);
+  return (db.prepare('SELECT * FROM promo_codes WHERE id = ?').get(id) as PromoCode) || null;
+}
+
+export function deletePromoCode(id: number): boolean {
+  const db = ensureDb();
+  return db.prepare('DELETE FROM promo_codes WHERE id = ?').run(id).changes > 0;
+}
+
+// Loyalty
+export function normalizePhone(raw: string): string {
+  return raw.replace(/\D/g, '');
+}
+
+export function getLoyaltyByPhone(rawPhone: string): LoyaltyAccount | null {
+  const db = ensureDb();
+  const phone = normalizePhone(rawPhone);
+  if (!phone) return null;
+  return (db.prepare('SELECT * FROM loyalty_accounts WHERE phone = ?').get(phone) as LoyaltyAccount) || null;
+}
+
+export function listLoyaltyAccounts(limit = 50): LoyaltyAccount[] {
+  const db = ensureDb();
+  return db
+    .prepare('SELECT * FROM loyalty_accounts ORDER BY pizzas_count DESC, updated_at DESC LIMIT ?')
+    .all(limit) as LoyaltyAccount[];
+}
+
+function addLoyaltyPizzas(db: Database.Database, rawPhone: string, name: string, pizzaCount: number): LoyaltyAccount | null {
+  const phone = normalizePhone(rawPhone);
+  if (!phone || pizzaCount <= 0) return null;
+  const existing = db.prepare('SELECT * FROM loyalty_accounts WHERE phone = ?').get(phone) as LoyaltyAccount | undefined;
+  const nextTotal = (existing?.pizzas_count || 0) + pizzaCount;
+  const rewards = Math.floor(nextTotal / 10);
+
+  db.prepare(
+    `INSERT INTO loyalty_accounts (phone, customer_name, pizzas_count, rewards_earned, updated_at)
+     VALUES (?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(phone) DO UPDATE SET
+       customer_name = excluded.customer_name,
+       pizzas_count = excluded.pizzas_count,
+       rewards_earned = excluded.rewards_earned,
+       updated_at = datetime('now')`
+  ).run(phone, name.trim(), nextTotal, rewards);
+
+  return db.prepare('SELECT * FROM loyalty_accounts WHERE phone = ?').get(phone) as LoyaltyAccount;
+}
+
+// Telegram Subscribers
+export function upsertTelegramSubscriber(chatId: string, username = '', firstName = '') {
+  const db = ensureDb();
+  db.prepare(
+    `INSERT INTO telegram_subscribers (chat_id, username, first_name, subscribed)
+     VALUES (?, ?, ?, 1)
+     ON CONFLICT(chat_id) DO UPDATE SET
+       username = excluded.username,
+       first_name = excluded.first_name,
+       subscribed = 1`
+  ).run(chatId, username, firstName);
+}
+
+export function listTelegramSubscribers(): Array<{ chat_id: string; username: string; first_name: string }> {
+  const db = ensureDb();
+  return db
+    .prepare('SELECT chat_id, username, first_name FROM telegram_subscribers WHERE subscribed = 1')
+    .all() as Array<{ chat_id: string; username: string; first_name: string }>;
+}
+
+export function linkOrderTelegramChat(orderCode: string, chatId: string): Order | null {
+  const db = ensureDb();
+  db.prepare('UPDATE orders SET telegram_chat_id = ? WHERE UPPER(order_code) = UPPER(?)').run(
+    chatId,
+    orderCode.trim()
+  );
+  return getOrderByCode(orderCode);
+}
+
 // Inventory CRUD
 export function listInventory(): InventoryItem[] {
   const db = ensureDb();
@@ -643,36 +862,40 @@ export function deleteInventoryItem(id: number): boolean {
   return res.changes > 0;
 }
 
-function decrementInventoryForOrder(db: Database.Database, items: Array<{ item: MenuItem; qty: number; extras: OrderExtra[] }>) {
+function decrementInventoryForOrder(
+  db: Database.Database,
+  items: Array<{ item: MenuItem; qty: number; extras: OrderExtra[] }>
+): number {
   const dec = db.prepare(
     `UPDATE inventory_items SET quantity = MAX(0, quantity - ?), updated_at = datetime('now') WHERE name = ?`
   );
+  let totalPizzas = 0;
+
   for (const entry of items) {
     const { item, qty, extras } = entry;
+    const lower = item.name.toLowerCase();
     const isPizza =
-      item.category === 'signatures' ||
-      item.category === 'classiques' ||
-      item.name.toLowerCase().includes('pizza');
+      item.category === 'signatures' || item.category === 'classiques' || lower.includes('pizza');
 
-    if (isPizza) {
+    if (item.category === 'formules') {
+      const pizzasInFormula = lower.includes('famille') ? 3 : lower.includes('duo') ? 2 : 1;
+      totalPizzas += pizzasInFormula * qty;
+      dec.run(pizzasInFormula * qty, 'Pâtons 48h');
+      dec.run(pizzasInFormula * qty, 'Boîtes à pizza 33cm');
+    } else if (isPizza) {
+      totalPizzas += qty;
       dec.run(qty, 'Pâtons 48h');
       dec.run(qty, 'Boîtes à pizza 33cm');
     }
-    if (item.name.toLowerCase().includes('burrata')) {
-      dec.run(qty, 'Burrata des Pouilles');
-    }
-    if (item.name.toLowerCase().includes('tiramisu')) {
-      dec.run(qty, 'Tiramisu maison');
-    }
-    if (item.name.toLowerCase().includes('cannoli')) {
-      dec.run(qty * 3, 'Cannoli siciliens');
-    }
+
+    if (lower.includes('burrata')) dec.run(qty, 'Burrata des Pouilles');
+    if (lower.includes('tiramisu')) dec.run(qty, 'Tiramisu maison');
+    if (lower.includes('cannoli')) dec.run(qty * 3, 'Cannoli siciliens');
     for (const ex of extras) {
-      if (ex.name.toLowerCase().includes('burrata')) {
-        dec.run(qty, 'Burrata des Pouilles');
-      }
+      if (ex.name.toLowerCase().includes('burrata')) dec.run(qty, 'Burrata des Pouilles');
     }
   }
+  return totalPizzas;
 }
 
 function generateCode(prefix: string): string {
@@ -687,6 +910,8 @@ export function createOrder(data: {
   order_type: 'pickup' | 'delivery';
   delivery_address?: string;
   requested_time: string;
+  promo_code?: string;
+  payment_method?: PaymentMethod;
   items: Array<{
     id: number;
     quantity: number;
@@ -695,7 +920,7 @@ export function createOrder(data: {
     cooking?: string;
   }>;
   notes?: string;
-}): Order {
+}): { order: Order; loyalty: LoyaltyAccount | null } {
   const db = ensureDb();
   const menuItems = getMenuItems(true);
   const menuMap = new Map(menuItems.map((m) => [m.id, m]));
@@ -742,17 +967,32 @@ export function createOrder(data: {
     throw new Error('Panier vide ou articles indisponibles.');
   }
 
-  const total = Number(
+  const subtotal = Number(
     resolved.reduce((sum, r) => sum + r.orderItem.price * r.orderItem.quantity, 0).toFixed(2)
   );
 
+  let appliedPromo = '';
+  let discountAmount = 0;
+  if (data.promo_code && data.promo_code.trim()) {
+    const check = validatePromoCode(data.promo_code, subtotal);
+    if (check.valid && check.promo) {
+      appliedPromo = check.promo.code;
+      discountAmount = check.discount;
+      db.prepare('UPDATE promo_codes SET uses_count = uses_count + 1 WHERE id = ?').run(check.promo.id);
+    }
+  }
+
+  const total = Math.max(0, Number((subtotal - discountAmount).toFixed(2)));
   const code = generateCode('MOL');
+  const paymentMethod: PaymentMethod = data.payment_method === 'stripe' ? 'stripe' : 'onsite';
+
   const info = db
     .prepare(
       `INSERT INTO orders (
         order_code, customer_name, customer_phone, customer_email,
-        order_type, delivery_address, requested_time, items_json, total, notes, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`
+        order_type, delivery_address, requested_time, items_json, total,
+        promo_code, discount_amount, payment_method, payment_status, notes, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', ?, 'pending')`
     )
     .run(
       code,
@@ -764,15 +1004,20 @@ export function createOrder(data: {
       data.requested_time.trim() || 'Dès que possible',
       JSON.stringify(resolved.map((r) => r.orderItem)),
       total,
+      appliedPromo,
+      discountAmount,
+      paymentMethod,
       (data.notes || '').trim()
     );
 
-  decrementInventoryForOrder(
+  const totalPizzas = decrementInventoryForOrder(
     db,
     resolved.map((r) => ({ item: r.item, qty: r.qty, extras: r.extras }))
   );
 
-  return getOrderById(Number(info.lastInsertRowid))!;
+  const loyalty = addLoyaltyPizzas(db, data.customer_phone, data.customer_name, totalPizzas);
+
+  return { order: getOrderById(Number(info.lastInsertRowid))!, loyalty };
 }
 
 function hydrateOrder(row: Record<string, unknown>): Order {
@@ -787,6 +1032,11 @@ function hydrateOrder(row: Record<string, unknown>): Order {
     requested_time: String(row.requested_time),
     items: JSON.parse(String(row.items_json || '[]')),
     total: Number(row.total),
+    promo_code: String(row.promo_code || ''),
+    discount_amount: Number(row.discount_amount || 0),
+    payment_method: (row.payment_method as PaymentMethod) || 'onsite',
+    payment_status: (row.payment_status as PaymentStatus) || 'unpaid',
+    telegram_chat_id: String(row.telegram_chat_id || ''),
     notes: String(row.notes || ''),
     status: row.status as Order['status'],
     created_at: String(row.created_at),
@@ -819,6 +1069,14 @@ export function updateOrderStatus(id: number, status: Order['status']): Order | 
   const db = ensureDb();
   db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, id);
   return getOrderById(id);
+}
+
+export function markOrderPaid(orderCode: string): Order | null {
+  const db = ensureDb();
+  db.prepare("UPDATE orders SET payment_status = 'paid' WHERE UPPER(order_code) = UPPER(?)").run(
+    orderCode.trim()
+  );
+  return getOrderByCode(orderCode);
 }
 
 export function createReservation(data: {

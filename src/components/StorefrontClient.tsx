@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import {
@@ -29,8 +29,21 @@ import {
   Image as ImageIcon,
   Mail,
   Receipt,
+  Tag,
+  Award,
+  CreditCard,
+  Send,
+  Quote,
 } from 'lucide-react';
-import type { MenuCategory, MenuItem, Order, Reservation, StoreSettings, Topping } from '@/lib/types';
+import type {
+  LoyaltyAccount,
+  MenuCategory,
+  MenuItem,
+  Order,
+  Reservation,
+  StoreSettings,
+  Topping,
+} from '@/lib/types';
 import { TiltCard3D } from './TiltCard3D';
 import { MolinoLogo } from './MolinoLogo';
 
@@ -47,6 +60,8 @@ interface StorefrontClientProps {
   initialMenu: MenuItem[];
   toppings: Topping[];
   settings: StoreSettings;
+  stripeEnabled?: boolean;
+  telegramBotUsername?: string;
 }
 
 interface CartLine {
@@ -60,11 +75,33 @@ interface CartLine {
 
 const CATEGORY_LABELS: Record<'all' | MenuCategory, string> = {
   all: 'Toute la carte',
+  formules: 'Formules',
   signatures: 'Signatures Molino',
   classiques: 'Classiques Italiennes',
   desserts: 'Desserts Maison',
   boissons: 'Boissons',
 };
+
+const GOOGLE_REVIEWS = [
+  {
+    author: 'Camille D.',
+    rating: 5,
+    date: 'Avis Google',
+    text: 'Meilleure pizzeria du quartier La Fourche ! La Bresaola Burrata est incroyable, pâte légère et généreuse, et le tiramisu maison vaut le détour.',
+  },
+  {
+    author: 'Thomas M.',
+    rating: 5,
+    date: 'Avis Google',
+    text: 'Accueil super chaleureux, pizzas prêtes rapidement et ingrédients vraiment frais. La Honey Pepperoni et les cannoli pistache sont devenus notre rituel du vendredi.',
+  },
+  {
+    author: 'Sofia B.',
+    rating: 5,
+    date: 'Avis Google',
+    text: 'Un vrai goût d’Italie Rue Sauffroy ! Mention spéciale pour la Quatre Fromages DOP et la burrata ultra crémeuse. Je recommande les yeux fermés.',
+  },
+];
 
 const COOKING_OPTIONS = ['Normale', 'Bien cuite', 'Coupée en 8 parts'];
 
@@ -106,7 +143,13 @@ function getTodayIso(): string {
   return `${y}-${m}-${d}`;
 }
 
-export function StorefrontClient({ initialMenu, toppings, settings }: StorefrontClientProps) {
+export function StorefrontClient({
+  initialMenu,
+  toppings,
+  settings,
+  stripeEnabled = false,
+  telegramBotUsername = '',
+}: StorefrontClientProps) {
   const [selectedCategory, setSelectedCategory] = useState<'all' | MenuCategory>('all');
   const [vegOnly, setVegOnly] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -133,6 +176,20 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
   const [orderLoading, setOrderLoading] = useState(false);
   const [orderError, setOrderError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
+  const [confirmedLoyalty, setConfirmedLoyalty] = useState<LoyaltyAccount | null>(null);
+
+  // Promo & Payment state
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState<{ code: string; discount: number; percent: number } | null>(null);
+  const [promoMsg, setPromoMsg] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'onsite' | 'stripe'>('onsite');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const p = new URLSearchParams(window.location.search).get('promo');
+      if (p) setPromoInput(p.toUpperCase());
+    }
+  }, []);
 
   // Reservation state
   const [resForm, setResForm] = useState({
@@ -233,6 +290,35 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
     return map;
   }, [cartLines]);
 
+  const finalTotal = Math.max(
+    0,
+    Number((cartTotal - (appliedPromo ? (cartTotal * appliedPromo.percent) / 100 : 0)).toFixed(2))
+  );
+
+  async function applyPromoCode() {
+    setPromoMsg('');
+    if (!promoInput.trim()) return;
+    try {
+      const res = await fetch(
+        `/api/promos?code=${encodeURIComponent(promoInput.trim())}&subtotal=${cartTotal}`
+      );
+      const data = await res.json();
+      if (data.valid && data.promo) {
+        setAppliedPromo({
+          code: data.promo.code,
+          discount: data.discount,
+          percent: data.promo.discount_percent,
+        });
+        setPromoMsg(`Code ${data.promo.code} appliqué (-${data.promo.discount_percent} %) !`);
+      } else {
+        setAppliedPromo(null);
+        setPromoMsg(data.error || 'Code promo invalide.');
+      }
+    } catch {
+      setPromoMsg('Erreur vérification code promo.');
+    }
+  }
+
   async function submitOrder(e: React.FormEvent) {
     e.preventDefault();
     setOrderError('');
@@ -246,6 +332,8 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
         body: JSON.stringify({
           ...orderForm,
           order_type: orderType,
+          promo_code: appliedPromo?.code || '',
+          payment_method: paymentMethod,
           items: cartLines.map((line) => ({
             id: line.item.id,
             quantity: line.quantity,
@@ -259,8 +347,23 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
       if (!res.ok) {
         setOrderError(data.error || 'Une erreur est survenue.');
       } else {
+        if (paymentMethod === 'stripe' && stripeEnabled && data.order?.order_code) {
+          const stRes = await fetch('/api/stripe/checkout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ order_code: data.order.order_code }),
+          });
+          const stData = await stRes.json();
+          if (stRes.ok && stData.url) {
+            window.location.href = stData.url;
+            return;
+          }
+        }
         setConfirmedOrder(data.order);
+        setConfirmedLoyalty(data.loyalty || null);
         setCartLines([]);
+        setAppliedPromo(null);
+        setPromoMsg('');
         setOrderForm({
           customer_name: '',
           customer_phone: '',
@@ -771,6 +874,54 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
         </div>
       </section>
 
+      {/* Avis Clients Google */}
+      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 md:pt-20">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#b93824]">
+              Ce qu’en disent nos clients
+            </p>
+            <h2 className="font-editorial mt-1.5 text-4xl font-semibold text-[#1a1412]">
+              Noté 4,8 / 5 dans le 17e
+            </h2>
+          </div>
+          <a
+            href="https://share.google/yWuRNohwdvT7Nj1nX"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#d8c8b6] bg-white px-4 py-2 text-xs font-semibold text-[#1a1412] hover:border-[#b93824]"
+          >
+            <Star className="h-3.5 w-3.5 fill-[#e2a354] text-[#e2a354]" />
+            <span>Voir / laisser un avis Google</span>
+          </a>
+        </div>
+
+        <div className="mt-7 grid gap-4 md:grid-cols-3">
+          {GOOGLE_REVIEWS.map((rev, idx) => (
+            <article
+              key={idx}
+              className="flex flex-col justify-between rounded-2xl border border-[#e5d8c8] bg-white p-5 shadow-xs"
+            >
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="flex gap-0.5">
+                    {Array.from({ length: rev.rating }).map((_, s) => (
+                      <Star key={s} className="h-4 w-4 fill-[#e2a354] text-[#e2a354]" />
+                    ))}
+                  </div>
+                  <Quote className="h-4 w-4 text-[#dfd1c0]" />
+                </div>
+                <p className="mt-3 text-sm leading-relaxed text-[#4a3e37]">« {rev.text} »</p>
+              </div>
+              <div className="mt-4 flex items-center justify-between border-t border-[#f0e7dc] pt-3 text-xs">
+                <span className="font-bold text-[#1a1412]">{rev.author}</span>
+                <span className="text-[#8c7b6f]">{rev.date}</span>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
       {/* Reservation Section */}
       <section id="reserver" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-24">
         <div className="grid gap-10 rounded-3xl border border-[#e5d8c8] bg-white p-6 shadow-sm sm:p-10 lg:grid-cols-12">
@@ -1248,6 +1399,15 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
                   </p>
 
                   <div className="mt-5 flex flex-col gap-2.5">
+                    {confirmedLoyalty && (
+                      <div className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/80 px-3 py-2 text-xs font-semibold text-[#1a1412]">
+                        <Award className="h-4 w-4 text-[#b8863b]" />
+                        <span>
+                          Fidélité : {confirmedLoyalty.pizzas_count % 10} / 10 pizzas vers votre
+                          pizza offerte !
+                        </span>
+                      </div>
+                    )}
                     {confirmedOrder.customer_email && (
                       <p className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[#35543b]">
                         <Mail className="h-3.5 w-3.5" /> Reçu envoyé à {confirmedOrder.customer_email}
@@ -1259,6 +1419,18 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
                     >
                       <Receipt className="h-4 w-4" /> Voir mon reçu & suivi en direct
                     </Link>
+                    {telegramBotUsername && (
+                      <a
+                        href={`https://t.me/${telegramBotUsername}?start=${encodeURIComponent(
+                          confirmedOrder.order_code
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-sky-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-sky-700"
+                      >
+                        <Send className="h-4 w-4" /> Recevoir le suivi sur Telegram
+                      </a>
+                    )}
                   </div>
                 </div>
               ) : cartLines.length === 0 ? (
@@ -1450,12 +1622,73 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
                       <input
                         id="ord-notes"
                         type="text"
-                        placeholder="Ex. Code porte, couverts, sauce piquante…"
+                        placeholder="Ex. Code porte, choix formule, couverts…"
                         value={orderForm.notes}
                         onChange={(e) => setOrderForm({ ...orderForm, notes: e.target.value })}
                         className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 py-2 text-sm outline-none focus:border-[#b93824]"
                       />
                     </div>
+
+                    {/* Promo Code */}
+                    <div className="rounded-xl border border-[#e5d8c8] bg-white p-3">
+                      <label htmlFor="ord-promo" className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-[#5c4f47]">
+                        <Tag className="h-3.5 w-3.5 text-[#b93824]" /> Code promo (ex. DIRECT10)
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          id="ord-promo"
+                          type="text"
+                          placeholder="DIRECT10"
+                          value={promoInput}
+                          onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                          className="min-h-[40px] flex-1 rounded-lg border border-[#dfd1c0] px-3 font-mono text-xs uppercase outline-none focus:border-[#b93824]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void applyPromoCode()}
+                          className="cursor-pointer rounded-lg bg-[#1a1412] px-3.5 text-xs font-semibold text-white hover:bg-[#b93824]"
+                        >
+                          Appliquer
+                        </button>
+                      </div>
+                      {promoMsg && (
+                        <p
+                          className={`mt-1.5 text-xs font-medium ${
+                            appliedPromo ? 'text-[#35543b]' : 'text-[#b93824]'
+                          }`}
+                        >
+                          {promoMsg}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Optional Stripe Online Payment */}
+                    {stripeEnabled && (
+                      <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#e5d8c8] bg-white p-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod('onsite')}
+                          className={`min-h-[40px] cursor-pointer rounded-lg text-xs font-semibold ${
+                            paymentMethod === 'onsite'
+                              ? 'bg-[#1a1412] text-white'
+                              : 'text-[#5c4f47]'
+                          }`}
+                        >
+                          Payer sur place
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod('stripe')}
+                          className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-lg text-xs font-semibold ${
+                            paymentMethod === 'stripe'
+                              ? 'bg-[#1a1412] text-white'
+                              : 'text-[#5c4f47]'
+                          }`}
+                        >
+                          <CreditCard className="h-3.5 w-3.5" /> CB / Apple Pay
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {orderError && (
@@ -1469,9 +1702,15 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
 
             {cartLines.length > 0 && !confirmedOrder && (
               <div className="border-t border-[#e5d8c8] bg-white px-5 py-4">
+                {appliedPromo && (
+                  <div className="mb-1 flex items-center justify-between text-xs font-semibold text-[#35543b]">
+                    <span>Remise {appliedPromo.code} (-{appliedPromo.percent}%)</span>
+                    <span className="tabular-nums">-{formatPrice(cartTotal - finalTotal)}</span>
+                  </div>
+                )}
                 <div className="mb-3 flex items-center justify-between text-base font-bold text-[#1a1412]">
                   <span>Total à régler</span>
-                  <span className="tabular-nums text-[#b93824]">{formatPrice(cartTotal)}</span>
+                  <span className="tabular-nums text-[#b93824]">{formatPrice(finalTotal)}</span>
                 </div>
                 <button
                   type="submit"
@@ -1479,7 +1718,11 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
                   disabled={orderLoading}
                   className="min-h-[48px] w-full cursor-pointer rounded-full bg-[#b93824] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#942919] disabled:opacity-50"
                 >
-                  {orderLoading ? 'Envoi en cuisine…' : 'Valider la commande'}
+                  {orderLoading
+                    ? 'Envoi en cuisine…'
+                    : paymentMethod === 'stripe' && stripeEnabled
+                      ? `Payer ${formatPrice(finalTotal)} par CB`
+                      : 'Valider la commande'}
                 </button>
               </div>
             )}
