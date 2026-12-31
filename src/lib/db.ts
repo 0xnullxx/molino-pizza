@@ -152,6 +152,7 @@ function ensureDb(): Database.Database {
   // Safe migrations for existing v1/v2 databases
   safeAlter(db, `ALTER TABLE menu_items ADD COLUMN ingredients TEXT NOT NULL DEFAULT ''`);
   safeAlter(db, `ALTER TABLE menu_items ADD COLUMN image_url TEXT`);
+  safeAlter(db, `ALTER TABLE menu_items ADD COLUMN cost_price REAL NOT NULL DEFAULT 0`);
   safeAlter(db, `ALTER TABLE orders ADD COLUMN promo_code TEXT NOT NULL DEFAULT ''`);
   safeAlter(db, `ALTER TABLE orders ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0`);
   safeAlter(db, `ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'onsite'`);
@@ -159,10 +160,12 @@ function ensureDb(): Database.Database {
   safeAlter(db, `ALTER TABLE orders ADD COLUMN telegram_chat_id TEXT NOT NULL DEFAULT ''`);
   safeAlter(db, `ALTER TABLE reservations ADD COLUMN table_number INTEGER`);
   safeAlter(db, `ALTER TABLE customers ADD COLUMN telegram_chat_id TEXT NOT NULL DEFAULT ''`);
+  safeAlter(db, `ALTER TABLE loyalty_accounts ADD COLUMN rewards_used INTEGER NOT NULL DEFAULT 0`);
 
   seedMenuIfEmpty(db);
   seedFormulesIfMissing(db);
   backfillMenuMetadata(db);
+  backfillCostPrices(db);
   seedToppingsIfEmpty(db);
   seedInventoryIfEmpty(db);
   seedPromoCodesIfEmpty(db);
@@ -178,6 +181,7 @@ function seedSettingsIfEmpty(db: Database.Database) {
     reservations_enabled: 'true',
     banner_message: 'Code DIRECT10 : -10 % sur votre commande directe en ligne !',
     prep_time_minutes: '20',
+    max_pizzas_per_slot: '8',
     hours_summary: 'Ouvert tous les soirs dès 18h30 · Lun–Mer & Dim 18h30–23h30 · Jeu–Sam 18h30–00h30',
     ntfy_topic: '',
     whatsapp_phone: '0953648754',
@@ -351,6 +355,34 @@ function backfillMenuMetadata(db: Database.Database) {
   const tx = db.transaction(() => {
     for (const [name, meta] of Object.entries(MENU_METADATA)) {
       update.run(meta.ingredients, meta.image_url, name);
+    }
+  });
+  tx();
+}
+
+function backfillCostPrices(db: Database.Database) {
+  const items = db.prepare('SELECT id, name, category, price, cost_price FROM menu_items').all() as Array<{
+    id: number;
+    name: string;
+    category: string;
+    price: number;
+    cost_price: number;
+  }>;
+  const upd = db.prepare('UPDATE menu_items SET cost_price = ? WHERE id = ?');
+  const tx = db.transaction(() => {
+    for (const it of items) {
+      if (it.cost_price > 0) continue;
+      const ratio =
+        it.category === 'boissons'
+          ? 0.22
+          : it.category === 'desserts'
+            ? 0.24
+            : it.category === 'formules'
+              ? 0.28
+              : it.name.toLowerCase().includes('burrata')
+                ? 0.3
+                : 0.23;
+      upd.run(Number((it.price * ratio).toFixed(2)), it.id);
     }
   });
   tx();
@@ -687,7 +719,7 @@ export function createMenuItem(data: {
 
 export function updateMenuItem(
   id: number,
-  patch: Partial<{ name: string; description: string; price: number; available: number; badge: string | null }>
+  patch: Partial<{ name: string; description: string; price: number; cost_price: number; available: number; badge: string | null }>
 ): MenuItem | null {
   const db = ensureDb();
   const existing = db.prepare('SELECT * FROM menu_items WHERE id = ?').get(id) as MenuItem | undefined;
@@ -695,12 +727,13 @@ export function updateMenuItem(
 
   db.prepare(
     `UPDATE menu_items
-     SET name = ?, description = ?, price = ?, available = ?, badge = ?
+     SET name = ?, description = ?, price = ?, cost_price = ?, available = ?, badge = ?
      WHERE id = ?`
   ).run(
     patch.name ?? existing.name,
     patch.description ?? existing.description,
     patch.price !== undefined ? Number(patch.price) : existing.price,
+    patch.cost_price !== undefined ? Math.max(0, Number(patch.cost_price)) : (existing.cost_price ?? 0),
     patch.available !== undefined ? (patch.available ? 1 : 0) : existing.available,
     patch.badge !== undefined ? patch.badge : existing.badge,
     id
@@ -982,6 +1015,25 @@ function generateCode(prefix: string): string {
   return `${prefix}-${num}`;
 }
 
+export function getTodaySlotUsage(): Record<string, number> {
+  const db = ensureDb();
+  const todayPrefix = new Date().toISOString().slice(0, 10);
+  const rows = db
+    .prepare(
+      `SELECT requested_time, items_json FROM orders
+       WHERE status != 'cancelled' AND created_at LIKE ?`
+    )
+    .all(`${todayPrefix}%`) as Array<{ requested_time: string; items_json: string }>;
+
+  const usage: Record<string, number> = {};
+  for (const row of rows) {
+    const items = JSON.parse(row.items_json || '[]') as OrderItem[];
+    const count = items.reduce((s, it) => s + (it.quantity || 1), 0);
+    usage[row.requested_time] = (usage[row.requested_time] || 0) + count;
+  }
+  return usage;
+}
+
 export function createOrder(data: {
   customer_name: string;
   customer_phone: string;
@@ -990,6 +1042,7 @@ export function createOrder(data: {
   delivery_address?: string;
   requested_time: string;
   promo_code?: string;
+  redeem_loyalty?: boolean;
   payment_method?: PaymentMethod;
   items: Array<{
     id: number;
@@ -1052,7 +1105,16 @@ export function createOrder(data: {
 
   let appliedPromo = '';
   let discountAmount = 0;
-  if (data.promo_code && data.promo_code.trim()) {
+  if (data.redeem_loyalty) {
+    const loyAcc = getLoyaltyByPhone(data.customer_phone);
+    if (loyAcc && loyAcc.rewards_earned > (loyAcc.rewards_used || 0)) {
+      appliedPromo = 'FIDELITE-10E';
+      discountAmount = Number(Math.min(subtotal, 15).toFixed(2));
+      db.prepare('UPDATE loyalty_accounts SET rewards_used = rewards_used + 1 WHERE phone = ?').run(
+        loyAcc.phone
+      );
+    }
+  } else if (data.promo_code && data.promo_code.trim()) {
     const check = validatePromoCode(data.promo_code, subtotal);
     if (check.valid && check.promo) {
       appliedPromo = check.promo.code;
@@ -1291,6 +1353,7 @@ export function getSettings(): StoreSettings {
     reservations_enabled: map.get('reservations_enabled') !== 'false',
     banner_message: map.get('banner_message') || '',
     prep_time_minutes: Number(map.get('prep_time_minutes') || '20'),
+    max_pizzas_per_slot: Number(map.get('max_pizzas_per_slot') || '8'),
     hours_summary:
       map.get('hours_summary') ||
       'Ouvert tous les soirs dès 18h30 · Lun–Mer & Dim 18h30–23h30 · Jeu–Sam 18h30–00h30',
@@ -1324,6 +1387,9 @@ export function updateSettings(patch: Partial<StoreSettings>): StoreSettings {
     }
     if (patch.prep_time_minutes !== undefined) {
       upsert.run('prep_time_minutes', String(Math.max(5, Math.min(120, Number(patch.prep_time_minutes) || 20))));
+    }
+    if (patch.max_pizzas_per_slot !== undefined) {
+      upsert.run('max_pizzas_per_slot', String(Math.max(1, Math.min(50, Number(patch.max_pizzas_per_slot) || 8))));
     }
     if (patch.hours_summary !== undefined) {
       upsert.run('hours_summary', patch.hours_summary.trim());

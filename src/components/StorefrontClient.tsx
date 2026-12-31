@@ -28,6 +28,8 @@ import {
   CreditCard,
   Send,
   User,
+  Search,
+  Gift,
 } from 'lucide-react';
 import type {
   CustomerAccount,
@@ -48,6 +50,7 @@ interface StorefrontClientProps {
   stripeEnabled?: boolean;
   telegramBotUsername?: string;
   initialCustomer?: CustomerAccount | null;
+  availableRewards?: number;
 }
 
 interface CartLine {
@@ -61,21 +64,140 @@ interface CartLine {
 
 type ClientTab = 'carte' | 'reserver' | 'evenements' | 'maison';
 
-const CLIENT_TABS: Array<{ key: ClientTab; label: string }> = [
-  { key: 'carte', label: 'La Carte' },
-  { key: 'reserver', label: 'Réserver' },
-  { key: 'evenements', label: 'Événements' },
-  { key: 'maison', label: 'La Maison & Accès' },
-];
+type Lang = 'fr' | 'en';
 
-const CATEGORY_LABELS: Record<'all' | MenuCategory, string> = {
-  all: 'Toute la carte',
-  formules: 'Formules',
-  signatures: 'Signatures',
-  classiques: 'Classiques',
-  desserts: 'Dolci',
-  boissons: 'Boissons',
+const COPY: Record<
+  Lang,
+  {
+    tabs: Record<ClientTab, string>;
+    cats: Record<'all' | MenuCategory, string>;
+    heroTitle1: string;
+    heroTitle2: string;
+    heroDesc: string;
+    ctaMenu: string;
+    ctaBook: string;
+    cart: string;
+    searchPlaceholder: string;
+    veg: string;
+    add: string;
+    customize: string;
+    composeFormula: string;
+    openNow: string;
+    opensAt: string;
+  }
+> = {
+  fr: {
+    tabs: {
+      carte: 'La Carte',
+      reserver: 'Réserver',
+      evenements: 'Événements',
+      maison: 'La Maison & Accès',
+    },
+    cats: {
+      all: 'Toute la carte',
+      formules: 'Formules',
+      signatures: 'Signatures',
+      classiques: 'Classiques',
+      desserts: 'Dolci',
+      boissons: 'Boissons',
+    },
+    heroTitle1: 'L’art de la pizza italienne,',
+    heroTitle2: 'tout en retenue.',
+    heroDesc:
+      'Pâte maturée 48 heures, mozzarella fior di latte, burrata fraîche des Pouilles et dolci préparés chaque soir. Sur place, à emporter ou en livraison.',
+    ctaMenu: 'Découvrir la carte',
+    ctaBook: 'Réserver',
+    cart: 'Panier',
+    searchPlaceholder: 'Rechercher une pizza, un ingrédient…',
+    veg: 'Végétarien',
+    add: 'Ajouter',
+    customize: 'Sur-mesure',
+    composeFormula: 'Composer la formule',
+    openNow: 'Ouvert ce soir',
+    opensAt: 'Ouvre à 18h30',
+  },
+  en: {
+    tabs: {
+      carte: 'Menu',
+      reserver: 'Book a Table',
+      evenements: 'Events',
+      maison: 'House & Access',
+    },
+    cats: {
+      all: 'Full Menu',
+      formules: 'Set Menus',
+      signatures: 'Signatures',
+      classiques: 'Classics',
+      desserts: 'Dolci',
+      boissons: 'Drinks',
+    },
+    heroTitle1: 'The art of Italian pizza,',
+    heroTitle2: 'quietly refined.',
+    heroDesc:
+      '48-hour slow-fermented dough, fior di latte mozzarella, fresh Puglia burrata and homemade dolci crafted every evening. Dine-in, takeaway or delivery.',
+    ctaMenu: 'Explore the menu',
+    ctaBook: 'Book a table',
+    cart: 'Order',
+    searchPlaceholder: 'Search a pizza or ingredient…',
+    veg: 'Vegetarian',
+    add: 'Add',
+    customize: 'Customize',
+    composeFormula: 'Build set menu',
+    openNow: 'Open tonight',
+    opensAt: 'Opens at 6:30 PM',
+  },
 };
+
+function getItemAllergens(item: MenuItem): string[] {
+  if (item.category === 'boissons') {
+    return item.name.toLowerCase().includes('birra') ? ['Gluten'] : [];
+  }
+  const text = `${item.name} ${item.description}`.toLowerCase();
+  const list: string[] = [];
+  if (item.category !== 'desserts' || text.includes('tiramisu') || text.includes('cannoli') || text.includes('pizza')) {
+    list.push('Gluten');
+  }
+  if (
+    text.includes('mozzarella') ||
+    text.includes('burrata') ||
+    text.includes('crème') ||
+    text.includes('fromage') ||
+    text.includes('gorgonzola') ||
+    text.includes('mascarpone') ||
+    text.includes('ricotta') ||
+    text.includes('chèvre') ||
+    text.includes('nutella')
+  ) {
+    list.push('Lait');
+  }
+  if (text.includes('œuf') || text.includes('tiramisu')) list.push('Œuf');
+  if (text.includes('noix') || text.includes('pistache') || text.includes('noisette') || text.includes('pesto')) {
+    list.push('Fruits à coque');
+  }
+  return list;
+}
+
+function getParisOpenStatus(): { isOpen: boolean; closingLabel: string } {
+  try {
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Paris',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
+    const weekday = parts.find((p) => p.type === 'weekday')?.value || '';
+    const hour = Number(parts.find((p) => p.type === 'hour')?.value || '0');
+    const minute = Number(parts.find((p) => p.type === 'minute')?.value || '0');
+    const mins = hour * 60 + minute;
+    const isLateNight = ['Thu', 'Fri', 'Sat'].includes(weekday);
+    const isOpen = mins >= 18 * 60 + 30 || (isLateNight && mins <= 30);
+    return { isOpen, closingLabel: isLateNight ? '00h30' : '23h30' };
+  } catch {
+    return { isOpen: false, closingLabel: '23h30' };
+  }
+}
 
 const GOOGLE_REVIEWS = [
   {
@@ -132,10 +254,21 @@ export function StorefrontClient({
   stripeEnabled = false,
   telegramBotUsername = '',
   initialCustomer = null,
+  availableRewards = 0,
 }: StorefrontClientProps) {
+  const [lang, setLang] = useState<Lang>('fr');
+  const t = COPY[lang];
   const [activeTab, setActiveTab] = useState<ClientTab>('carte');
   const [selectedCategory, setSelectedCategory] = useState<'all' | MenuCategory>('all');
   const [vegOnly, setVegOnly] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [cartToast, setCartToast] = useState('');
+  const [fullSlots, setFullSlots] = useState<string[]>([]);
+  const [redeemLoyalty, setRedeemLoyalty] = useState(false);
+  const [openStatus, setOpenStatus] = useState<{ isOpen: boolean; closingLabel: string }>({
+    isOpen: false,
+    closingLabel: '23h30',
+  });
   const contentRef = useRef<HTMLDivElement | null>(null);
 
   // Customization modal state
@@ -174,11 +307,55 @@ export function StorefrontClient({
   const [paymentMethod, setPaymentMethod] = useState<'onsite' | 'stripe'>('onsite');
 
   useEffect(() => {
+    setOpenStatus(getParisOpenStatus());
     if (typeof window !== 'undefined') {
-      const p = new URLSearchParams(window.location.search).get('promo');
+      const params = new URLSearchParams(window.location.search);
+      const p = params.get('promo');
       if (p) setPromoInput(p.toUpperCase());
+
+      if (params.get('reorder') === '1') {
+        try {
+          const raw = sessionStorage.getItem('molino_reorder_items');
+          if (raw) {
+            const parsed = JSON.parse(raw) as Array<{ name: string; quantity: number }>;
+            sessionStorage.removeItem('molino_reorder_items');
+            const restored: CartLine[] = [];
+            for (const entry of parsed) {
+              const found = initialMenu.find(
+                (m) => m.name.toLowerCase() === entry.name.toLowerCase()
+              );
+              if (found) {
+                restored.push({
+                  key: `${found.id}|||Normale`,
+                  item: found,
+                  quantity: Math.max(1, entry.quantity || 1),
+                  extras: [],
+                  removed: [],
+                  cooking: 'Normale',
+                });
+              }
+            }
+            if (restored.length > 0) {
+              setCartLines(restored);
+              setCartOpen(true);
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
     }
-  }, []);
+  }, [initialMenu]);
+
+  useEffect(() => {
+    if (!cartOpen) return;
+    void fetch('/api/slots')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.fullSlots) setFullSlots(d.fullSlots);
+      })
+      .catch(() => {});
+  }, [cartOpen]);
 
   // Reservation state
   const [resForm, setResForm] = useState({
@@ -212,12 +389,16 @@ export function StorefrontClient({
   }
 
   const filteredMenu = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return initialMenu.filter((item) => {
       if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
       if (vegOnly && !item.vegetarian) return false;
+      if (q && !item.name.toLowerCase().includes(q) && !item.description.toLowerCase().includes(q)) {
+        return false;
+      }
       return true;
     });
-  }, [initialMenu, selectedCategory, vegOnly]);
+  }, [initialMenu, selectedCategory, vegOnly, searchQuery]);
 
   const cartCount = useMemo(() => cartLines.reduce((sum, l) => sum + l.quantity, 0), [cartLines]);
 
@@ -230,10 +411,9 @@ export function StorefrontClient({
     [cartLines]
   );
 
-  const finalTotal = Math.max(
-    0,
-    Number((cartTotal - (appliedPromo ? (cartTotal * appliedPromo.percent) / 100 : 0)).toFixed(2))
-  );
+  const loyaltyDiscount = redeemLoyalty && availableRewards > 0 ? Math.min(cartTotal, 15) : 0;
+  const promoDiscount = !redeemLoyalty && appliedPromo ? (cartTotal * appliedPromo.percent) / 100 : 0;
+  const finalTotal = Math.max(0, Number((cartTotal - loyaltyDiscount - promoDiscount).toFixed(2)));
 
   const upsellItems = useMemo(() => {
     const hasDessert = cartLines.some((l) => l.item.category === 'desserts');
@@ -276,6 +456,8 @@ export function StorefrontClient({
       return [...prev, { key, item, quantity: 1, extras, removed, cooking }];
     });
     setConfirmedOrder(null);
+    setCartToast(`${item.name} ajouté`);
+    setTimeout(() => setCartToast(''), 2200);
   }
 
   function updateLineQty(key: string, delta: number) {
@@ -394,7 +576,8 @@ export function StorefrontClient({
         body: JSON.stringify({
           ...orderForm,
           order_type: orderType,
-          promo_code: appliedPromo?.code || '',
+          promo_code: redeemLoyalty ? '' : appliedPromo?.code || '',
+          redeem_loyalty: redeemLoyalty,
           payment_method: paymentMethod,
           items: cartLines.map((line) => ({
             id: line.item.id,
@@ -496,7 +679,16 @@ export function StorefrontClient({
             </div>
           </a>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setLang((l) => (l === 'fr' ? 'en' : 'fr'))}
+              className="min-h-[40px] cursor-pointer border border-[#e7e1d8] bg-white px-2.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#5a514a] hover:border-[#141210] hover:text-[#141210]"
+              aria-label="Changer de langue"
+            >
+              {lang === 'fr' ? 'EN' : 'FR'}
+            </button>
+
             <a
               href="tel:0953648754"
               className="hidden items-center gap-2 border-r border-[#e7e1d8] pr-4 text-xs font-medium tracking-wider text-[#5a514a] transition-colors hover:text-[#141210] md:inline-flex"
@@ -507,7 +699,7 @@ export function StorefrontClient({
 
             <Link
               href="/compte"
-              className="inline-flex min-h-[40px] items-center gap-1.5 border border-[#dfd8ce] bg-white px-4 text-xs font-medium uppercase tracking-[0.14em] text-[#171412] transition-colors hover:border-[#141210]"
+              className="inline-flex min-h-[40px] items-center gap-1.5 border border-[#dfd8ce] bg-white px-3.5 text-xs font-medium uppercase tracking-[0.14em] text-[#171412] transition-colors hover:border-[#141210]"
             >
               <User className="h-3.5 w-3.5 text-[#9a743b]" />
               <span>{initialCustomer ? initialCustomer.name.split(' ')[0] : 'Club'}</span>
@@ -520,7 +712,7 @@ export function StorefrontClient({
               aria-label="Ouvrir le panier"
             >
               <ShoppingBag className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Panier</span>
+              <span className="hidden sm:inline">{t.cart}</span>
               {cartCount > 0 && (
                 <span className="ml-0.5 inline-flex h-5 min-w-5 items-center justify-center bg-[#9a743b] px-1.5 text-[11px] font-semibold tabular-nums text-white">
                   {cartCount}
@@ -535,19 +727,26 @@ export function StorefrontClient({
       <section className="relative bg-[#110f0d] text-[#fbf9f6]">
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-16 sm:px-6 md:grid-cols-12 md:py-24">
           <div className="md:col-span-6">
-            <div className="mb-6 flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.26em] text-[#c9ab78]">
+            <div className="mb-6 flex flex-wrap items-center gap-3 text-[11px] font-medium uppercase tracking-[0.26em] text-[#c9ab78]">
               <span className="h-px w-8 bg-[#9a743b]" />
               <span>5 Rue Sauffroy · Paris XVII</span>
+              <span className="inline-flex items-center gap-1.5 border border-white/15 px-2.5 py-0.5 text-[10px] tracking-[0.16em] text-[#fbf9f6]">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    openStatus.isOpen ? 'bg-emerald-400' : 'bg-[#c9ab78]'
+                  }`}
+                />
+                {openStatus.isOpen ? `${t.openNow} · ${openStatus.closingLabel}` : t.opensAt}
+              </span>
             </div>
 
             <h1 className="font-editorial text-4xl font-normal leading-[1.08] tracking-tight text-[#fbf9f6] sm:text-5xl lg:text-[58px]">
-              L’art de la pizza italienne,{' '}
-              <span className="italic text-[#d5b98b]">tout en retenue.</span>
+              {t.heroTitle1}{' '}
+              <span className="italic text-[#d5b98b]">{t.heroTitle2}</span>
             </h1>
 
             <p className="mt-6 max-w-md text-sm font-light leading-relaxed tracking-wide text-[#bfb6ad] sm:text-base">
-              Pâte maturée 48 heures, mozzarella fior di latte, burrata fraîche des Pouilles et
-              dolci préparés chaque soir. Sur place, à emporter ou en livraison.
+              {t.heroDesc}
             </p>
 
             <div className="mt-9 flex flex-wrap items-center gap-4">
@@ -556,7 +755,7 @@ export function StorefrontClient({
                 onClick={() => goToTab('carte')}
                 className="inline-flex min-h-[48px] cursor-pointer items-center gap-3 bg-[#fbf9f6] px-7 text-xs font-semibold uppercase tracking-[0.18em] text-[#141210] transition-colors duration-200 hover:bg-[#d5b98b]"
               >
-                <span>Découvrir la carte</span>
+                <span>{t.ctaMenu}</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
               <button
@@ -564,7 +763,7 @@ export function StorefrontClient({
                 onClick={() => goToTab('reserver')}
                 className="inline-flex min-h-[48px] cursor-pointer items-center gap-2 border border-white/25 px-7 text-xs font-medium uppercase tracking-[0.18em] text-[#fbf9f6] transition-colors duration-200 hover:border-[#d5b98b] hover:text-[#d5b98b]"
               >
-                <span>Réserver</span>
+                <span>{t.ctaBook}</span>
               </button>
             </div>
 
@@ -601,18 +800,18 @@ export function StorefrontClient({
         className="sticky top-[68px] z-30 border-b border-[#e7e1d8] bg-[#fbf9f6]/96 backdrop-blur-md"
       >
         <div className="mx-auto flex max-w-6xl items-center gap-8 overflow-x-auto px-4 sm:px-6">
-          {CLIENT_TABS.map((t) => {
-            const active = activeTab === t.key;
+          {(['carte', 'reserver', 'evenements', 'maison'] as ClientTab[]).map((tabKey) => {
+            const active = activeTab === tabKey;
             return (
               <button
-                key={t.key}
+                key={tabKey}
                 type="button"
-                onClick={() => setActiveTab(t.key)}
+                onClick={() => setActiveTab(tabKey)}
                 className={`relative min-h-[54px] shrink-0 cursor-pointer py-4 text-xs font-medium uppercase tracking-[0.2em] transition-colors ${
                   active ? 'text-[#141210]' : 'text-[#837970] hover:text-[#141210]'
                 }`}
               >
-                {t.label}
+                {t.tabs[tabKey]}
                 {active && (
                   <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#9a743b]" />
                 )}
@@ -626,33 +825,45 @@ export function StorefrontClient({
       <main className="mx-auto max-w-6xl px-4 py-14 sm:px-6 md:py-20">
         {/* TAB 1: LA CARTE */}
         {activeTab === 'carte' && (
-          <section id="carte">
+          <section id="carte" className="anim-fade-up">
             <div className="flex flex-col justify-between gap-6 border-b border-[#e7e1d8] pb-8 sm:flex-row sm:items-end">
               <div>
                 <p className="text-[11px] font-medium uppercase tracking-[0.24em] text-[#9a743b]">
                   Sélection de la maison
                 </p>
                 <h2 className="font-editorial mt-2 text-4xl font-normal text-[#141210] sm:text-5xl">
-                  La Carte
+                  {t.tabs.carte}
                 </h2>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setVegOnly((v) => !v)}
-                className={`inline-flex min-h-[40px] w-fit cursor-pointer items-center gap-2 border px-4 text-xs font-medium uppercase tracking-[0.14em] transition-colors ${
-                  vegOnly
-                    ? 'border-[#2f4838] bg-[#2f4838] text-white'
-                    : 'border-[#dfd8ce] bg-white text-[#4f4740] hover:border-[#141210]'
-                }`}
-              >
-                <Leaf className="h-3.5 w-3.5" /> Végétarien
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#837970]" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={t.searchPlaceholder}
+                    className="min-h-[40px] w-56 border border-[#dfd8ce] bg-white pr-3 pl-9 text-xs outline-none focus:border-[#141210]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setVegOnly((v) => !v)}
+                  className={`inline-flex min-h-[40px] w-fit cursor-pointer items-center gap-2 border px-4 text-xs font-medium uppercase tracking-[0.14em] transition-colors ${
+                    vegOnly
+                      ? 'border-[#2f4838] bg-[#2f4838] text-white'
+                      : 'border-[#dfd8ce] bg-white text-[#4f4740] hover:border-[#141210]'
+                  }`}
+                >
+                  <Leaf className="h-3.5 w-3.5" /> {t.veg}
+                </button>
+              </div>
             </div>
 
             {/* Category Filters */}
             <div className="mt-7 flex flex-wrap gap-2">
-              {(Object.keys(CATEGORY_LABELS) as Array<'all' | MenuCategory>).map((cat) => {
+              {(['all', 'formules', 'signatures', 'classiques', 'desserts', 'boissons'] as Array<'all' | MenuCategory>).map((cat) => {
                 const active = selectedCategory === cat;
                 return (
                   <button
@@ -665,7 +876,7 @@ export function StorefrontClient({
                         : 'border-[#e7e1d8] bg-white text-[#665e57] hover:border-[#141210] hover:text-[#141210]'
                     }`}
                   >
-                    {CATEGORY_LABELS[cat]}
+                    {t.cats[cat]}
                   </button>
                 );
               })}
@@ -730,6 +941,12 @@ export function StorefrontClient({
                         <p className="mt-3 text-xs font-light leading-relaxed text-[#665e57]">
                           {item.description}
                         </p>
+
+                        {getItemAllergens(item).length > 0 && (
+                          <p className="mt-2.5 text-[10px] uppercase tracking-[0.14em] text-[#9b9187]">
+                            Allergènes : {getItemAllergens(item).join(' · ')}
+                          </p>
+                        )}
                       </div>
 
                       {settings.orders_enabled && (
@@ -741,7 +958,7 @@ export function StorefrontClient({
                               className="inline-flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-2 bg-[#141210] px-4 text-[11px] font-medium uppercase tracking-[0.16em] text-[#fbf9f6] transition-colors hover:bg-[#9a743b]"
                             >
                               <SlidersHorizontal className="h-3.5 w-3.5" />
-                              <span>Composer la formule</span>
+                              <span>{t.composeFormula}</span>
                             </button>
                           ) : (
                             <>
@@ -751,7 +968,7 @@ export function StorefrontClient({
                                   onClick={() => openCustomizeModal(item)}
                                   className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 border border-[#dfd8ce] px-3.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[#4f4740] transition-colors hover:border-[#141210] hover:text-[#141210]"
                                 >
-                                  <span>Sur-mesure</span>
+                                  <span>{t.customize}</span>
                                 </button>
                               )}
                               <button
@@ -760,7 +977,7 @@ export function StorefrontClient({
                                 className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 bg-[#141210] px-4 text-[11px] font-medium uppercase tracking-[0.14em] text-white transition-colors hover:bg-[#9a743b]"
                               >
                                 <Plus className="h-3.5 w-3.5" />
-                                <span>Ajouter</span>
+                                <span>{t.add}</span>
                               </button>
                             </>
                           )}
@@ -1210,7 +1427,7 @@ export function StorefrontClient({
       </main>
 
       {/* Sober Luxury Footer */}
-      <footer className="border-t border-[#e7e1d8] bg-[#110f0d] py-12 text-[#a79c91]">
+      <footer className="border-t border-[#e7e1d8] bg-[#110f0d] pt-12 pb-24 text-[#a79c91] sm:pb-12">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 px-4 text-xs sm:flex-row sm:px-6">
           <div className="flex items-center gap-3.5">
             <MolinoLogo size={32} />
@@ -1497,11 +1714,39 @@ export function StorefrontClient({
         </div>
       )}
 
+      {/* Floating Add-to-Cart Toast */}
+      {cartToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="anim-fade-up fixed right-4 bottom-20 z-50 border border-[#9a743b]/40 bg-[#141210] px-4 py-2.5 text-xs font-medium tracking-wide text-[#fbf9f6] shadow-xl sm:bottom-6"
+        >
+          {cartToast}
+        </div>
+      )}
+
+      {/* Sticky Mobile Cart Bar */}
+      {cartCount > 0 && !cartOpen && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#141210] px-4 py-3 sm:hidden">
+          <button
+            type="button"
+            onClick={() => setCartOpen(true)}
+            className="flex min-h-[46px] w-full cursor-pointer items-center justify-between bg-[#9a743b] px-5 text-xs font-semibold uppercase tracking-[0.16em] text-white"
+          >
+            <span className="inline-flex items-center gap-2">
+              <ShoppingBag className="h-4 w-4" />
+              {t.cart} ({cartCount})
+            </span>
+            <span className="tabular-nums">{formatPrice(finalTotal)}</span>
+          </button>
+        </div>
+      )}
+
       {/* Cart & Checkout Drawer */}
       {cartOpen && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs">
           <div
-            className="flex h-full w-full max-w-md flex-col bg-[#fbf9f6] shadow-2xl"
+            className="anim-drawer-in flex h-full w-full max-w-md flex-col bg-[#fbf9f6] shadow-2xl"
             role="dialog"
             aria-modal="true"
             aria-label="Panier de commande"
@@ -1732,11 +1977,14 @@ export function StorefrontClient({
                       }
                       className="min-h-[44px] w-full border border-[#e3dcd2] bg-white px-3.5 text-sm outline-none focus:border-[#141210]"
                     >
-                      {TIME_SLOTS_ORDER.map((slot) => (
-                        <option key={slot} value={slot}>
-                          Créneau : {slot}
-                        </option>
-                      ))}
+                      {TIME_SLOTS_ORDER.map((slot) => {
+                        const isFull = fullSlots.includes(slot);
+                        return (
+                          <option key={slot} value={slot} disabled={isFull}>
+                            Créneau : {slot} {isFull ? '(Complet)' : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                     <input
                       type="text"
@@ -1745,6 +1993,29 @@ export function StorefrontClient({
                       onChange={(e) => setOrderForm({ ...orderForm, notes: e.target.value })}
                       className="min-h-[44px] w-full border border-[#e3dcd2] bg-white px-3.5 text-sm outline-none focus:border-[#141210]"
                     />
+
+                    {/* 1-Click Loyalty Reward Redemption */}
+                    {availableRewards > 0 && (
+                      <label className="flex cursor-pointer items-center justify-between border border-[#9a743b] bg-[#f5f1ea] p-3.5">
+                        <div className="flex items-center gap-2 text-xs">
+                          <Gift className="h-4 w-4 text-[#9a743b]" />
+                          <div>
+                            <p className="font-semibold text-[#141210]">
+                              Utiliser ma pizza offerte (-15,00 €)
+                            </p>
+                            <p className="text-[11px] text-[#665e57]">
+                              {availableRewards} récompense(s) fidélité disponible(s)
+                            </p>
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={redeemLoyalty}
+                          onChange={(e) => setRedeemLoyalty(e.target.checked)}
+                          className="h-4 w-4 accent-[#141210]"
+                        />
+                      </label>
+                    )}
 
                     {/* Promo Code */}
                     <div className="border border-[#e7e1d8] bg-white p-3.5">
@@ -1809,12 +2080,18 @@ export function StorefrontClient({
 
             {cartLines.length > 0 && !confirmedOrder && (
               <div className="border-t border-[#e7e1d8] bg-white px-6 py-4">
-                {appliedPromo && (
+                {redeemLoyalty && loyaltyDiscount > 0 && (
+                  <div className="mb-1 flex items-center justify-between text-xs font-medium text-[#2f4838]">
+                    <span>Pizza offerte (Fidélité)</span>
+                    <span className="tabular-nums">-{formatPrice(loyaltyDiscount)}</span>
+                  </div>
+                )}
+                {!redeemLoyalty && appliedPromo && (
                   <div className="mb-1 flex items-center justify-between text-xs font-medium text-[#2f4838]">
                     <span>
                       Remise {appliedPromo.code} (-{appliedPromo.percent}%)
                     </span>
-                    <span className="tabular-nums">-{formatPrice(cartTotal - finalTotal)}</span>
+                    <span className="tabular-nums">-{formatPrice(promoDiscount)}</span>
                   </div>
                 )}
                 <div className="mb-3.5 flex items-center justify-between text-base font-medium text-[#141210]">

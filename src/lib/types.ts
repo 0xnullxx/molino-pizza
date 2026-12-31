@@ -6,6 +6,7 @@ export interface MenuItem {
   category: MenuCategory;
   description: string;
   price: number;
+  cost_price?: number;
   badge: string | null;
   vegetarian: number;
   available: number;
@@ -114,6 +115,7 @@ export interface LoyaltyAccount {
   customer_name: string;
   pizzas_count: number;
   rewards_earned: number;
+  rewards_used: number;
   updated_at: string;
 }
 
@@ -122,6 +124,7 @@ export interface StoreSettings {
   reservations_enabled: boolean;
   banner_message: string;
   prep_time_minutes: number;
+  max_pizzas_per_slot: number;
   hours_summary: string;
   ntfy_topic: string;
   whatsapp_phone: string;

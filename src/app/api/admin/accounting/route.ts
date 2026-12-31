@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { listOrders } from '@/lib/db';
+import { getMenuItems, listOrders } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -79,6 +79,9 @@ export async function GET(request: Request) {
   let totalDiscount = 0;
   let pickupCount = 0;
   let deliveryCount = 0;
+  let costTotal = 0;
+  const menuList = getMenuItems(false);
+  const costMap = new Map(menuList.map((m) => [m.name.toLowerCase(), m.cost_price ?? m.price * 0.24]));
   const itemCounts = new Map<string, { name: string; qty: number; revenue: number }>();
 
   for (const o of validOrders) {
@@ -96,6 +99,8 @@ export async function GET(request: Request) {
       prev.qty += it.quantity;
       prev.revenue += it.price * it.quantity;
       itemCounts.set(it.name, prev);
+      const unitCost = costMap.get(it.name.toLowerCase()) ?? it.price * 0.24;
+      costTotal += unitCost * it.quantity;
     }
   }
 
@@ -106,6 +111,8 @@ export async function GET(request: Request) {
   const avgBasket = validOrders.length > 0 ? revTotal / validOrders.length : 0;
   const htTotal = revTotal / 1.1;
   const tvaTotal = revTotal - htTotal;
+  const grossMargin = Math.max(0, htTotal - costTotal);
+  const marginPercent = htTotal > 0 ? (grossMargin / htTotal) * 100 : 0;
 
   return NextResponse.json({
     ordersCount: validOrders.length,
@@ -116,6 +123,9 @@ export async function GET(request: Request) {
     revTotal: Number(revTotal.toFixed(2)),
     htTotal: Number(htTotal.toFixed(2)),
     tvaTotal: Number(tvaTotal.toFixed(2)),
+    costTotal: Number(costTotal.toFixed(2)),
+    grossMargin: Number(grossMargin.toFixed(2)),
+    marginPercent: Number(marginPercent.toFixed(1)),
     avgBasket: Number(avgBasket.toFixed(2)),
     totalDiscount: Number(totalDiscount.toFixed(2)),
     pickupCount,

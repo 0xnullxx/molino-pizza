@@ -81,7 +81,19 @@ export function CustomerAccountClient({
 
   const totalPizzas = loyalty?.pizzas_count || 0;
   const currentStamps = totalPizzas % 10;
-  const rewards = loyalty?.rewards_earned || 0;
+  const rewards = Math.max(0, (loyalty?.rewards_earned || 0) - (loyalty?.rewards_used || 0));
+
+  function handleReorder(ord: Order) {
+    try {
+      sessionStorage.setItem(
+        'molino_reorder_items',
+        JSON.stringify(ord.items.map((i) => ({ name: i.name, quantity: i.quantity })))
+      );
+      window.location.href = '/?reorder=1';
+    } catch {
+      window.location.href = '/#carte';
+    }
+  }
 
   return (
     <div className="min-h-dvh bg-[#fbf9f6] px-4 py-8 text-[#171412] sm:py-12">
@@ -376,15 +388,22 @@ export function CustomerAccountClient({
                           {ord.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
                         </p>
                       </div>
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
                         <span className="font-bold tabular-nums text-[#9a743b]">
                           {formatPrice(ord.total)}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => handleReorder(ord)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 bg-[#141210] px-3.5 py-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-white hover:bg-[#9a743b]"
+                        >
+                          Recommander
+                        </button>
                         <Link
                           href={`/suivi/${ord.order_code}`}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[#e3dcd2] px-3.5 py-1.5 text-xs font-semibold text-[#141210] hover:border-[#9a743b]"
+                          className="inline-flex items-center gap-1.5 border border-[#e3dcd2] px-3.5 py-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[#141210] hover:border-[#141210]"
                         >
-                          <Receipt className="h-3.5 w-3.5" /> Reçu / Suivi
+                          <Receipt className="h-3.5 w-3.5" /> Reçu
                         </Link>
                       </div>
                     </div>

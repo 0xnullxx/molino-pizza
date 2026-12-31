@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createOrder, getSettings, listOrders } from '@/lib/db';
+import { createOrder, getSettings, getTodaySlotUsage, listOrders } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/auth';
 import { sendNtfyNotification } from '@/lib/notify';
 import { sendOrderReceiptEmail } from '@/lib/email';
@@ -45,14 +45,26 @@ export async function POST(request: Request) {
       );
     }
 
+    const requestedTime = body.requested_time ? String(body.requested_time) : 'Dès que possible';
+    if (requestedTime !== 'Dès que possible') {
+      const usage = getTodaySlotUsage();
+      if ((usage[requestedTime] || 0) >= (settings.max_pizzas_per_slot || 8)) {
+        return NextResponse.json(
+          { error: `Le créneau ${requestedTime} est complet. Veuillez choisir un autre horaire.` },
+          { status: 409 }
+        );
+      }
+    }
+
     const { order, loyalty } = createOrder({
       customer_name: String(body.customer_name),
       customer_phone: String(body.customer_phone),
       customer_email: body.customer_email ? String(body.customer_email) : '',
       order_type: body.order_type === 'delivery' ? 'delivery' : 'pickup',
       delivery_address: body.delivery_address ? String(body.delivery_address) : '',
-      requested_time: body.requested_time ? String(body.requested_time) : 'Dès que possible',
+      requested_time: requestedTime,
       promo_code: body.promo_code ? String(body.promo_code) : '',
+      redeem_loyalty: Boolean(body.redeem_loyalty),
       payment_method: body.payment_method === 'stripe' ? 'stripe' : 'onsite',
       items: body.items,
       notes: body.notes ? String(body.notes) : '',

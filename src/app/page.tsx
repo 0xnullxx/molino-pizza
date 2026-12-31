@@ -1,4 +1,4 @@
-import { getMenuItems, getSettings, getToppings, getCustomerById } from '@/lib/db';
+import { getMenuItems, getSettings, getToppings, getCustomerById, getLoyaltyByPhone } from '@/lib/db';
 import { getAuthenticatedCustomerId } from '@/lib/customerAuth';
 import { StorefrontClient } from '@/components/StorefrontClient';
 
@@ -12,6 +12,10 @@ export default async function HomePage() {
   const telegramBotUsername = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || 'MolinoPizzaBOT';
   const cid = await getAuthenticatedCustomerId();
   const customer = cid ? getCustomerById(cid) : null;
+  const loyalty = customer ? getLoyaltyByPhone(customer.phone) : null;
+  const availableRewards = loyalty
+    ? Math.max(0, loyalty.rewards_earned - (loyalty.rewards_used || 0))
+    : 0;
 
   return (
     <StorefrontClient
@@ -21,6 +25,7 @@ export default async function HomePage() {
       stripeEnabled={stripeEnabled}
       telegramBotUsername={telegramBotUsername}
       initialCustomer={customer}
+      availableRewards={availableRewards}
     />
   );
 }

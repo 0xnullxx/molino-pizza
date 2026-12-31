@@ -75,6 +75,9 @@ interface AccountingStats {
   revTotal: number;
   htTotal: number;
   tvaTotal: number;
+  costTotal?: number;
+  grossMargin?: number;
+  marginPercent?: number;
   avgBasket: number;
   totalDiscount: number;
   pickupCount: number;
@@ -1474,6 +1477,20 @@ export function AdminDashboard({
                         <dt className="text-[#665e57]">TVA collectée (10 %)</dt>
                         <dd className="font-bold tabular-nums">{formatPrice(accounting.tvaTotal)}</dd>
                       </div>
+                      <div className="flex justify-between border-b border-[#f0ebe3] pb-2">
+                        <dt className="text-[#665e57]">Coût matière estimé</dt>
+                        <dd className="font-semibold tabular-nums text-[#665e57]">
+                          -{formatPrice(accounting.costTotal || 0)}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between border-b border-[#f0ebe3] pb-2">
+                        <dt className="font-semibold text-[#2f4838]">
+                          Marge brute estimée ({accounting.marginPercent ?? 0} %)
+                        </dt>
+                        <dd className="font-bold tabular-nums text-[#2f4838]">
+                          {formatPrice(accounting.grossMargin || 0)}
+                        </dd>
+                      </div>
                       <div className="flex justify-between pt-1 text-base font-bold">
                         <dt>Total TTC</dt>
                         <dd className="tabular-nums text-[#9a743b]">
@@ -1731,20 +1748,37 @@ export function AdminDashboard({
                 />
               </div>
 
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-[#5a514a]">
-                  Temps moyen de préparation (minutes)
-                </label>
-                <input
-                  type="number"
-                  min={5}
-                  max={120}
-                  value={settings.prep_time_minutes}
-                  onChange={(e) =>
-                    setSettings({ ...settings, prep_time_minutes: Number(e.target.value) })
-                  }
-                  className="min-h-[44px] w-36 rounded-none border border-[#e3dcd2] px-3.5 text-sm"
-                />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-[#5a514a]">
+                    Temps moyen de préparation (minutes)
+                  </label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={120}
+                    value={settings.prep_time_minutes}
+                    onChange={(e) =>
+                      setSettings({ ...settings, prep_time_minutes: Number(e.target.value) })
+                    }
+                    className="min-h-[44px] w-full rounded-none border border-[#e3dcd2] px-3.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-[#5a514a]">
+                    Anti-rush : articles max par créneau horaire
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={settings.max_pizzas_per_slot || 8}
+                    onChange={(e) =>
+                      setSettings({ ...settings, max_pizzas_per_slot: Number(e.target.value) })
+                    }
+                    className="min-h-[44px] w-full rounded-none border border-[#e3dcd2] px-3.5 text-sm"
+                  />
+                </div>
               </div>
 
               <div>
