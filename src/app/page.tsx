@@ -9,6 +9,7 @@ export default async function HomePage() {
   const toppings = getToppings(true);
   const settings = getSettings();
   const stripeEnabled = Boolean(process.env.STRIPE_SECRET_KEY);
+  const paypalEnabled = Boolean(process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_CLIENT_SECRET);
   const telegramBotUsername = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || 'MolinoPizzaBOT';
   const cid = await getAuthenticatedCustomerId();
   const customer = cid ? getCustomerById(cid) : null;
@@ -23,6 +24,7 @@ export default async function HomePage() {
       toppings={toppings}
       settings={settings}
       stripeEnabled={stripeEnabled}
+      paypalEnabled={paypalEnabled}
       telegramBotUsername={telegramBotUsername}
       initialCustomer={customer}
       availableRewards={availableRewards}

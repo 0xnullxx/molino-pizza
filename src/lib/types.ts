@@ -40,7 +40,7 @@ export interface OrderItem {
 
 export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'completed' | 'cancelled';
 export type OrderType = 'pickup' | 'delivery';
-export type PaymentMethod = 'onsite' | 'stripe';
+export type PaymentMethod = 'onsite' | 'stripe' | 'apple_pay' | 'google_pay' | 'paypal';
 export type PaymentStatus = 'unpaid' | 'paid';
 
 export interface Order {

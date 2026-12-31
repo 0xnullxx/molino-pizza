@@ -48,6 +48,7 @@ interface StorefrontClientProps {
   toppings: Topping[];
   settings: StoreSettings;
   stripeEnabled?: boolean;
+  paypalEnabled?: boolean;
   telegramBotUsername?: string;
   initialCustomer?: CustomerAccount | null;
   availableRewards?: number;
@@ -252,6 +253,7 @@ export function StorefrontClient({
   toppings,
   settings,
   stripeEnabled = false,
+  paypalEnabled = false,
   telegramBotUsername = '',
   initialCustomer = null,
   availableRewards = 0,
@@ -304,7 +306,9 @@ export function StorefrontClient({
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<{ code: string; discount: number; percent: number } | null>(null);
   const [promoMsg, setPromoMsg] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'onsite' | 'stripe'>('onsite');
+  const [paymentMethod, setPaymentMethod] = useState<
+    'onsite' | 'stripe' | 'apple_pay' | 'google_pay' | 'paypal'
+  >('onsite');
 
   useEffect(() => {
     setOpenStatus(getParisOpenStatus());
@@ -592,7 +596,11 @@ export function StorefrontClient({
       if (!res.ok) {
         setOrderError(data.error || 'Une erreur est survenue.');
       } else {
-        if (paymentMethod === 'stripe' && stripeEnabled && data.order?.order_code) {
+        if (
+          ['stripe', 'apple_pay', 'google_pay'].includes(paymentMethod) &&
+          stripeEnabled &&
+          data.order?.order_code
+        ) {
           const stRes = await fetch('/api/stripe/checkout', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -601,6 +609,18 @@ export function StorefrontClient({
           const stData = await stRes.json();
           if (stRes.ok && stData.url) {
             window.location.href = stData.url;
+            return;
+          }
+        }
+        if (paymentMethod === 'paypal' && paypalEnabled && data.order?.order_code) {
+          const ppRes = await fetch('/api/paypal/checkout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ order_code: data.order.order_code }),
+          });
+          const ppData = await ppRes.json();
+          if (ppRes.ok && ppData.url) {
+            window.location.href = ppData.url;
             return;
           }
         }
@@ -2049,28 +2069,87 @@ export function StorefrontClient({
                       )}
                     </div>
 
-                    {stripeEnabled && (
-                      <div className="grid grid-cols-2 gap-1.5 border border-[#e7e1d8] bg-white p-1.5">
+                    {/* Payment Methods Selector (Onsite, Stripe, Apple Pay, Google Pay, PayPal) */}
+                    <div className="border border-[#e7e1d8] bg-white p-3.5">
+                      <p className="mb-2.5 text-[11px] font-medium uppercase tracking-[0.16em] text-[#665e57]">
+                        Mode de paiement
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
                           onClick={() => setPaymentMethod('onsite')}
-                          className={`min-h-[38px] cursor-pointer text-xs font-medium uppercase tracking-[0.12em] ${
-                            paymentMethod === 'onsite' ? 'bg-[#141210] text-white' : 'text-[#665e57]'
+                          className={`col-span-2 flex min-h-[42px] cursor-pointer items-center justify-between border px-3.5 text-xs font-medium transition-colors ${
+                            paymentMethod === 'onsite'
+                              ? 'border-[#141210] bg-[#141210] text-white'
+                              : 'border-[#e3dcd2] bg-[#fbf9f6] text-[#171412] hover:border-[#141210]'
                           }`}
                         >
-                          Sur place
+                          <span>Sur place / Livraison (CB ou Espèces)</span>
+                          <span className="text-[10px] uppercase tracking-wider opacity-75">
+                            Direct
+                          </span>
                         </button>
+
                         <button
                           type="button"
                           onClick={() => setPaymentMethod('stripe')}
-                          className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 text-xs font-medium uppercase tracking-[0.12em] ${
-                            paymentMethod === 'stripe' ? 'bg-[#141210] text-white' : 'text-[#665e57]'
+                          className={`flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 border px-3 text-xs font-semibold transition-colors ${
+                            paymentMethod === 'stripe'
+                              ? 'border-[#635BFF] bg-[#635BFF] text-white'
+                              : 'border-[#e3dcd2] bg-white text-[#171412] hover:border-[#635BFF]'
                           }`}
                         >
-                          <CreditCard className="h-3.5 w-3.5" /> CB / Apple Pay
+                          <CreditCard className="h-3.5 w-3.5" />
+                          <span>Stripe CB</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod('paypal')}
+                          className={`flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 border px-3 text-xs font-bold transition-colors ${
+                            paymentMethod === 'paypal'
+                              ? 'border-[#003087] bg-[#003087] text-white'
+                              : 'border-[#e3dcd2] bg-white text-[#003087] hover:border-[#003087]'
+                          }`}
+                        >
+                          <span>PayPal</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod('apple_pay')}
+                          className={`flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 border px-3 text-xs font-semibold transition-colors ${
+                            paymentMethod === 'apple_pay'
+                              ? 'border-[#000000] bg-[#000000] text-white'
+                              : 'border-[#e3dcd2] bg-white text-[#141210] hover:border-black'
+                          }`}
+                        >
+                          <span> Apple Pay</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod('google_pay')}
+                          className={`flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 border px-3 text-xs font-semibold transition-colors ${
+                            paymentMethod === 'google_pay'
+                              ? 'border-[#1a73e8] bg-[#1a73e8] text-white'
+                              : 'border-[#e3dcd2] bg-white text-[#171412] hover:border-[#1a73e8]'
+                          }`}
+                        >
+                          <span>G Pay</span>
                         </button>
                       </div>
-                    )}
+
+                      {paymentMethod !== 'onsite' &&
+                        ((['stripe', 'apple_pay', 'google_pay'].includes(paymentMethod) &&
+                          !stripeEnabled) ||
+                          (paymentMethod === 'paypal' && !paypalEnabled)) && (
+                          <p className="mt-2.5 text-[11px] leading-snug text-[#7a7066]">
+                            Clé {paymentMethod === 'paypal' ? 'PayPal' : 'Stripe'} non encore
+                            activée : la commande sera enregistrée avec règlement à réception.
+                          </p>
+                        )}
+                    </div>
                   </div>
 
                   {orderError && <p className="text-xs font-medium text-rose-700">{orderError}</p>}
@@ -2108,9 +2187,15 @@ export function StorefrontClient({
                 >
                   {orderLoading
                     ? 'Envoi en cuisine…'
-                    : paymentMethod === 'stripe' && stripeEnabled
-                      ? `Payer ${formatPrice(finalTotal)} par CB`
-                      : 'Confirmer la commande'}
+                    : paymentMethod === 'paypal' && paypalEnabled
+                      ? `Payer ${formatPrice(finalTotal)} avec PayPal`
+                      : paymentMethod === 'apple_pay' && stripeEnabled
+                        ? `Payer ${formatPrice(finalTotal)} avec  Apple Pay`
+                        : paymentMethod === 'google_pay' && stripeEnabled
+                          ? `Payer ${formatPrice(finalTotal)} avec Google Pay`
+                          : paymentMethod === 'stripe' && stripeEnabled
+                            ? `Payer ${formatPrice(finalTotal)} par CB (Stripe)`
+                            : 'Confirmer la commande'}
                 </button>
               </div>
             )}

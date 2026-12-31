@@ -1125,7 +1125,11 @@ export function createOrder(data: {
 
   const total = Math.max(0, Number((subtotal - discountAmount).toFixed(2)));
   const code = generateCode('MOL');
-  const paymentMethod: PaymentMethod = data.payment_method === 'stripe' ? 'stripe' : 'onsite';
+  const allowedMethods: PaymentMethod[] = ['onsite', 'stripe', 'apple_pay', 'google_pay', 'paypal'];
+  const paymentMethod: PaymentMethod =
+    data.payment_method && allowedMethods.includes(data.payment_method)
+      ? data.payment_method
+      : 'onsite';
   const knownTelegramChatId = findTelegramChatIdForCustomer(
     data.customer_email || '',
     data.customer_phone

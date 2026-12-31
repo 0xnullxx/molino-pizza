@@ -65,7 +65,11 @@ export async function POST(request: Request) {
       requested_time: requestedTime,
       promo_code: body.promo_code ? String(body.promo_code) : '',
       redeem_loyalty: Boolean(body.redeem_loyalty),
-      payment_method: body.payment_method === 'stripe' ? 'stripe' : 'onsite',
+      payment_method: ['onsite', 'stripe', 'apple_pay', 'google_pay', 'paypal'].includes(
+        String(body.payment_method)
+      )
+        ? body.payment_method
+        : 'onsite',
       items: body.items,
       notes: body.notes ? String(body.notes) : '',
     });
