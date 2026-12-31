@@ -5,43 +5,44 @@ interface MolinoLogoProps {
   className?: string;
 }
 
-export function MolinoLogo({ size = 44, className = '' }: MolinoLogoProps) {
+export function MolinoLogo({ size = 40, className = '' }: MolinoLogoProps) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 64 64"
+      viewBox="0 0 80 80"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
       aria-hidden="true"
     >
-      {/* Outer emblem circle */}
-      <circle cx="32" cy="32" r="30" fill="#1A1412" stroke="#D9A05B" strokeWidth="2" />
-      <circle cx="32" cy="32" r="25.5" stroke="#D9A05B" strokeWidth="0.75" strokeDasharray="2 2.5" opacity="0.7" />
+      {/* Obsidian luxury medallion */}
+      <circle cx="40" cy="40" r="38" fill="#141210" />
+      <circle cx="40" cy="40" r="36.5" stroke="#C9AB78" strokeWidth="1.2" />
+      <circle cx="40" cy="40" r="32.5" stroke="#C9AB78" strokeWidth="0.6" opacity="0.55" />
 
-      {/* Wood-fired oven arch */}
+      {/* Subtle top star / crown diamond */}
+      <path d="M40 13L41.8 16.2L45 18L41.8 19.8L40 23L38.2 19.8L35 18L38.2 16.2L40 13Z" fill="#C9AB78" />
+
+      {/* Minimalist Roman oven arch framing the monogram */}
       <path
-        d="M17 44V31C17 22.7157 23.7157 16 32 16C40.2843 16 47 22.7157 47 31V44H17Z"
-        fill="#2A1F1B"
-        stroke="#D9A05B"
-        strokeWidth="1.6"
+        d="M21 55V38C21 27.5066 29.5066 19 40 19C50.4934 19 59 27.5066 59 38V55"
+        stroke="#C9AB78"
+        strokeWidth="0.9"
+        opacity="0.45"
       />
 
-      {/* Stylized millstone / pizza wheel inside arch */}
-      <circle cx="32" cy="32" r="9.5" fill="#B93824" stroke="#F4D3A1" strokeWidth="1.4" />
-      <path d="M32 22.5V41.5M22.5 32H41.5M25.3 25.3L38.7 38.7M38.7 25.3L25.3 38.7" stroke="#F4D3A1" strokeWidth="0.9" opacity="0.85" />
+      {/* High-contrast luxury serif "M" monogram */}
+      <path
+        d="M24.5 53V31.5H27.8L40 46.8L52.2 31.5H55.5V53H52V36.8L40.6 51.2H39.4L28 36.8V53H24.5Z"
+        fill="#FBF9F6"
+      />
+      {/* Refined serif feet */}
+      <path d="M22.5 53H29.8M50.2 53H57.5M22.5 31.5H28.5M51.5 31.5H57.5" stroke="#FBF9F6" strokeWidth="1.1" />
 
-      {/* Center basil & burrata dot */}
-      <circle cx="32" cy="32" r="3.2" fill="#FAF6F0" />
-      <path d="M32 29.8C33.4 29.8 34.4 30.8 34.4 32C33.1 32 32 31.1 32 29.8Z" fill="#35543B" />
-
-      {/* Oven hearth base */}
-      <path d="M13 44H51" stroke="#D9A05B" strokeWidth="2" strokeLinecap="round" />
-      {/* Subtle Italian tricolor accent bar */}
-      <rect x="22" y="47.5" width="6.5" height="2.2" rx="1.1" fill="#35543B" />
-      <rect x="28.75" y="47.5" width="6.5" height="2.2" rx="1.1" fill="#FAF6F0" />
-      <rect x="35.5" y="47.5" width="6.5" height="2.2" rx="1.1" fill="#B93824" />
+      {/* Delicate architectural base hairline + XVII accent */}
+      <line x1="22" y1="59.5" x2="58" y2="59.5" stroke="#C9AB78" strokeWidth="0.9" opacity="0.8" />
+      <circle cx="40" cy="64.5" r="1.4" fill="#C9AB78" />
     </svg>
   );
 }

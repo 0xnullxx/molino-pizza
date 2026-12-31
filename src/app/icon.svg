@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <circle cx="32" cy="32" r="30" fill="#1A1412" stroke="#D9A05B" stroke-width="2.2"/>
-  <path d="M17 44V31C17 22.7157 23.7157 16 32 16C40.2843 16 47 22.7157 47 31V44H17Z" fill="#2A1F1B" stroke="#D9A05B" stroke-width="1.8"/>
-  <circle cx="32" cy="32" r="9.5" fill="#B93824" stroke="#F4D3A1" stroke-width="1.5"/>
-  <circle cx="32" cy="32" r="3.4" fill="#FAF6F0"/>
-  <path d="M13 44H51" stroke="#D9A05B" stroke-width="2.2" stroke-linecap="round"/>
-  <rect x="22" y="47.5" width="6.5" height="2.4" rx="1.2" fill="#35543B"/>
-  <rect x="28.75" y="47.5" width="6.5" height="2.4" rx="1.2" fill="#FAF6F0"/>
-  <rect x="35.5" y="47.5" width="6.5" height="2.4" rx="1.2" fill="#B93824"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" fill="none">
+  <circle cx="40" cy="40" r="38" fill="#141210"/>
+  <circle cx="40" cy="40" r="36.2" stroke="#C9AB78" stroke-width="1.6"/>
+  <circle cx="40" cy="40" r="32" stroke="#C9AB78" stroke-width="0.7" opacity="0.55"/>
+  <path d="M40 13L41.8 16.2L45 18L41.8 19.8L40 23L38.2 19.8L35 18L38.2 16.2L40 13Z" fill="#C9AB78"/>
+  <path d="M24.5 53V31.5H27.8L40 46.8L52.2 31.5H55.5V53H52V36.8L40.6 51.2H39.4L28 36.8V53H24.5Z" fill="#FBF9F6"/>
+  <path d="M22.5 53H29.8M50.2 53H57.5M22.5 31.5H28.5M51.5 31.5H57.5" stroke="#FBF9F6" stroke-width="1.2"/>
+  <line x1="22" y1="59.5" x2="58" y2="59.5" stroke="#C9AB78" stroke-width="1"/>
+  <circle cx="40" cy="64.5" r="1.5" fill="#C9AB78"/>
 </svg>
