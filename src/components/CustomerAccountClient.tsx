@@ -84,12 +84,12 @@ export function CustomerAccountClient({
   const rewards = loyalty?.rewards_earned || 0;
 
   return (
-    <div className="min-h-dvh bg-[#faf6f0] px-4 py-8 text-[#1f1714] sm:py-12">
+    <div className="min-h-dvh bg-[#fbf9f6] px-4 py-8 text-[#171412] sm:py-12">
       <div className="mx-auto max-w-3xl">
         <div className="mb-6 flex items-center justify-between">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#665850] hover:text-[#1a1412]"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#665e57] hover:text-[#141210]"
           >
             <ArrowLeft className="h-4 w-4" /> Retour à Molino Pizza
           </Link>
@@ -97,7 +97,7 @@ export function CustomerAccountClient({
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#dfd1c0] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#5c4f47] hover:border-[#b93824] hover:text-[#b93824]"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#e3dcd2] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#5a514a] hover:border-[#9a743b] hover:text-[#9a743b]"
             >
               <LogOut className="h-3.5 w-3.5" /> Déconnexion
             </button>
@@ -105,20 +105,20 @@ export function CustomerAccountClient({
         </div>
 
         {!customer ? (
-          <div className="mx-auto max-w-md rounded-3xl border border-[#e5d8c8] bg-white p-7 shadow-sm">
+          <div className="mx-auto max-w-md rounded-none border border-[#e7e1d8] bg-white p-7 shadow-sm">
             <div className="flex items-center gap-3">
               <MolinoLogo size={46} />
               <div>
-                <h1 className="font-editorial text-3xl font-bold leading-none text-[#1a1412]">
+                <h1 className="font-editorial text-3xl font-bold leading-none text-[#141210]">
                   Club Fidélité Molino
                 </h1>
-                <p className="mt-1 text-xs text-[#665850]">
+                <p className="mt-1 text-xs text-[#665e57]">
                   10ᵉ pizza offerte · Suivi & commandes pré-remplies
                 </p>
               </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-2 gap-1.5 rounded-full bg-[#f4ece1] p-1">
+            <div className="mt-6 grid grid-cols-2 gap-1.5 rounded-full bg-[#f3efe8] p-1">
               <button
                 type="button"
                 onClick={() => {
@@ -126,7 +126,7 @@ export function CustomerAccountClient({
                   setError('');
                 }}
                 className={`min-h-[40px] cursor-pointer rounded-full text-xs font-bold transition-colors ${
-                  mode === 'register' ? 'bg-[#1a1412] text-white' : 'text-[#5c4f47]'
+                  mode === 'register' ? 'bg-[#141210] text-white' : 'text-[#5a514a]'
                 }`}
               >
                 Créer un compte
@@ -138,7 +138,7 @@ export function CustomerAccountClient({
                   setError('');
                 }}
                 className={`min-h-[40px] cursor-pointer rounded-full text-xs font-bold transition-colors ${
-                  mode === 'login' ? 'bg-[#1a1412] text-white' : 'text-[#5c4f47]'
+                  mode === 'login' ? 'bg-[#141210] text-white' : 'text-[#5a514a]'
                 }`}
               >
                 Se connecter
@@ -149,7 +149,7 @@ export function CustomerAccountClient({
               {mode === 'register' && (
                 <>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#5c4f47]">
+                    <label className="mb-1 block text-xs font-semibold text-[#5a514a]">
                       Nom complet *
                     </label>
                     <input
@@ -158,11 +158,11 @@ export function CustomerAccountClient({
                       placeholder="Ex. Marie Laurent"
                       value={form.name}
                       onChange={(e) => setForm({ ...form, name: e.target.value })}
-                      className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] px-3.5 text-sm outline-none focus:border-[#b93824]"
+                      className="min-h-[44px] w-full rounded-none border border-[#e3dcd2] px-3.5 text-sm outline-none focus:border-[#9a743b]"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#5c4f47]">
+                    <label className="mb-1 block text-xs font-semibold text-[#5a514a]">
                       Téléphone * (lie automatiquement vos points fidélité)
                     </label>
                     <input
@@ -171,26 +171,26 @@ export function CustomerAccountClient({
                       placeholder="06 12 34 56 78"
                       value={form.phone}
                       onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                      className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] px-3.5 text-sm outline-none focus:border-[#b93824]"
+                      className="min-h-[44px] w-full rounded-none border border-[#e3dcd2] px-3.5 text-sm outline-none focus:border-[#9a743b]"
                     />
                   </div>
                 </>
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#5c4f47]">Email *</label>
+                <label className="mb-1 block text-xs font-semibold text-[#5a514a]">Email *</label>
                 <input
                   type="email"
                   required
                   placeholder="vous@exemple.fr"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] px-3.5 text-sm outline-none focus:border-[#b93824]"
+                  className="min-h-[44px] w-full rounded-none border border-[#e3dcd2] px-3.5 text-sm outline-none focus:border-[#9a743b]"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#5c4f47]">
+                <label className="mb-1 block text-xs font-semibold text-[#5a514a]">
                   Mot de passe * (6 caractères min.)
                 </label>
                 <input
@@ -200,13 +200,13 @@ export function CustomerAccountClient({
                   placeholder="••••••••"
                   value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] px-3.5 text-sm outline-none focus:border-[#b93824]"
+                  className="min-h-[44px] w-full rounded-none border border-[#e3dcd2] px-3.5 text-sm outline-none focus:border-[#9a743b]"
                 />
               </div>
 
               {mode === 'register' && (
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#5c4f47]">
+                  <label className="mb-1 block text-xs font-semibold text-[#5a514a]">
                     Adresse de livraison favorite (optionnel)
                   </label>
                   <input
@@ -214,13 +214,13 @@ export function CustomerAccountClient({
                     placeholder="Ex. 18 Rue Lemercier, 75017 Paris"
                     value={form.default_address}
                     onChange={(e) => setForm({ ...form, default_address: e.target.value })}
-                    className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] px-3.5 text-sm outline-none focus:border-[#b93824]"
+                    className="min-h-[44px] w-full rounded-none border border-[#e3dcd2] px-3.5 text-sm outline-none focus:border-[#9a743b]"
                   />
                 </div>
               )}
 
               {error && (
-                <p className="text-xs font-semibold text-[#b93824]" role="alert">
+                <p className="text-xs font-semibold text-[#9a743b]" role="alert">
                   {error}
                 </p>
               )}
@@ -228,7 +228,7 @@ export function CustomerAccountClient({
               <button
                 type="submit"
                 disabled={loading}
-                className="min-h-[48px] w-full cursor-pointer rounded-full bg-[#b93824] px-6 py-3 text-sm font-semibold text-white hover:bg-[#942919] disabled:opacity-50"
+                className="min-h-[48px] w-full cursor-pointer rounded-full bg-[#9a743b] px-6 py-3 text-sm font-semibold text-white hover:bg-[#7d5c2b] disabled:opacity-50"
               >
                 {loading
                   ? 'Chargement…'
@@ -241,12 +241,12 @@ export function CustomerAccountClient({
         ) : (
           <div className="space-y-6">
             {/* Loyalty Digital Stamp Card */}
-            <div className="overflow-hidden rounded-3xl bg-[#1a1412] p-6 text-[#faf6f0] shadow-xl sm:p-8">
+            <div className="overflow-hidden rounded-none bg-[#141210] p-6 text-[#fbf9f6] shadow-xl sm:p-8">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <MolinoLogo size={48} />
                   <div>
-                    <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#e5a862]">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#c9ab78]">
                       Carte Fidélité Digitale
                     </p>
                     <h1 className="font-editorial text-3xl font-semibold">
@@ -254,9 +254,9 @@ export function CustomerAccountClient({
                     </h1>
                   </div>
                 </div>
-                <div className="rounded-2xl border border-white/15 bg-white/5 px-4 py-2 text-right">
-                  <p className="text-[11px] text-[#c7b9ac]">Total pizzas cumulées</p>
-                  <p className="text-2xl font-bold tabular-nums text-[#e5a862]">{totalPizzas}</p>
+                <div className="rounded-none border border-white/15 bg-white/5 px-4 py-2 text-right">
+                  <p className="text-[11px] text-[#a79c91]">Total pizzas cumulées</p>
+                  <p className="text-2xl font-bold tabular-nums text-[#c9ab78]">{totalPizzas}</p>
                 </div>
               </div>
 
@@ -268,12 +268,12 @@ export function CustomerAccountClient({
                   return (
                     <div
                       key={idx}
-                      className={`flex aspect-square flex-col items-center justify-center rounded-2xl border text-xs font-bold transition-all ${
+                      className={`flex aspect-square flex-col items-center justify-center rounded-none border text-xs font-bold transition-all ${
                         filled
-                          ? 'border-[#e5a862] bg-[#b93824] text-white shadow-md'
+                          ? 'border-[#c9ab78] bg-[#9a743b] text-white shadow-md'
                           : isGift
-                            ? 'border-dashed border-[#e5a862]/70 bg-[#e5a862]/10 text-[#e5a862]'
-                            : 'border-white/15 bg-white/5 text-[#8c7b6f]'
+                            ? 'border-dashed border-[#c9ab78]/70 bg-[#c9ab78]/10 text-[#c9ab78]'
+                            : 'border-white/15 bg-white/5 text-[#837970]'
                       }`}
                     >
                       {filled ? (
@@ -290,7 +290,7 @@ export function CustomerAccountClient({
 
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4 text-xs text-[#d7cbc0]">
                 <span className="inline-flex items-center gap-1.5">
-                  <Flame className="h-4 w-4 text-[#e5a862]" />
+                  <Flame className="h-4 w-4 text-[#c9ab78]" />
                   Plus que <strong>{10 - currentStamps} pizza(s)</strong> avant votre pizza offerte !
                 </span>
                 {rewards > 0 && (
@@ -303,30 +303,30 @@ export function CustomerAccountClient({
 
             {/* Profile Info + Auto Telegram Activation */}
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#e5d8c8] bg-white p-5">
+              <div className="flex flex-col justify-between gap-4 rounded-none border border-[#e7e1d8] bg-white p-5">
                 <div className="flex items-center gap-3 text-sm">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#faf6f0] text-[#b93824]">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#fbf9f6] text-[#9a743b]">
                     <User className="h-5 w-5" />
                   </div>
                   <div className="min-w-0">
-                    <p className="truncate font-semibold text-[#1a1412]">{customer.email}</p>
-                    <p className="text-xs text-[#665850]">{customer.phone} · Coordonnées pré-remplies</p>
+                    <p className="truncate font-semibold text-[#141210]">{customer.email}</p>
+                    <p className="text-xs text-[#665e57]">{customer.phone} · Coordonnées pré-remplies</p>
                   </div>
                 </div>
                 <Link
                   href="/#carte"
-                  className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full bg-[#b93824] px-5 text-xs font-semibold text-white hover:bg-[#942919]"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full bg-[#9a743b] px-5 text-xs font-semibold text-white hover:bg-[#7d5c2b]"
                 >
                   <Award className="h-4 w-4" /> Commander une pizza
                 </Link>
               </div>
 
-              <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#e5d8c8] bg-white p-5">
+              <div className="flex flex-col justify-between gap-4 rounded-none border border-[#e7e1d8] bg-white p-5">
                 <div>
-                  <p className="flex items-center gap-2 text-sm font-bold text-[#1a1412]">
+                  <p className="flex items-center gap-2 text-sm font-bold text-[#141210]">
                     <Send className="h-4 w-4 text-sky-600" /> Suivi automatique Telegram
                   </p>
-                  <p className="mt-1 text-xs text-[#665850]">
+                  <p className="mt-1 text-xs text-[#665e57]">
                     {customer.telegram_chat_id
                       ? 'Activé ! Vous recevez automatiquement tous vos tickets et alertes cuisson sur Telegram.'
                       : 'Activez une seule fois pour recevoir automatiquement tous vos futurs tickets & suivis sur Telegram.'}
@@ -350,39 +350,39 @@ export function CustomerAccountClient({
             </div>
 
             {/* Order History */}
-            <div className="rounded-2xl border border-[#e5d8c8] bg-white p-6">
-              <h2 className="font-editorial text-2xl font-semibold text-[#1a1412]">
+            <div className="rounded-none border border-[#e7e1d8] bg-white p-6">
+              <h2 className="font-editorial text-2xl font-semibold text-[#141210]">
                 Mes commandes ({orders.length})
               </h2>
               {orders.length === 0 ? (
-                <p className="mt-3 text-sm text-[#665850]">
+                <p className="mt-3 text-sm text-[#665e57]">
                   Vous n’avez pas encore passé de commande avec ce compte.
                 </p>
               ) : (
-                <div className="mt-4 divide-y divide-[#efe6db]">
+                <div className="mt-4 divide-y divide-[#f0ebe3]">
                   {orders.map((ord) => (
                     <div
                       key={ord.id}
                       className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center"
                     >
                       <div>
-                        <p className="font-mono text-sm font-bold text-[#1a1412]">
+                        <p className="font-mono text-sm font-bold text-[#141210]">
                           {ord.order_code}{' '}
-                          <span className="ml-2 font-sans text-xs font-normal text-[#665850]">
+                          <span className="ml-2 font-sans text-xs font-normal text-[#665e57]">
                             {ord.created_at.slice(0, 16).replace('T', ' ')}
                           </span>
                         </p>
-                        <p className="mt-0.5 text-xs text-[#5c4f47]">
+                        <p className="mt-0.5 text-xs text-[#5a514a]">
                           {ord.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
                         </p>
                       </div>
                       <div className="flex items-center gap-3">
-                        <span className="font-bold tabular-nums text-[#b93824]">
+                        <span className="font-bold tabular-nums text-[#9a743b]">
                           {formatPrice(ord.total)}
                         </span>
                         <Link
                           href={`/suivi/${ord.order_code}`}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[#dfd1c0] px-3.5 py-1.5 text-xs font-semibold text-[#1a1412] hover:border-[#b93824]"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#e3dcd2] px-3.5 py-1.5 text-xs font-semibold text-[#141210] hover:border-[#9a743b]"
                         >
                           <Receipt className="h-3.5 w-3.5" /> Reçu / Suivi
                         </Link>

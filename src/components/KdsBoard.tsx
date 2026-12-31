@@ -208,7 +208,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
   }, [recipeQuery]);
 
   return (
-    <div className="min-h-dvh bg-[#110d0b] text-[#faf6f0]" data-tick={nowTick}>
+    <div className="min-h-dvh bg-[#110d0b] text-[#fbf9f6]" data-tick={nowTick}>
       {/* Thermal 80mm Print-Only Ticket */}
       {printingOrder && (
         <div className="mx-auto hidden max-w-[320px] bg-white p-4 font-mono text-xs text-black print:block">
@@ -255,7 +255,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
 
       {/* KDS Screen UI */}
       <div className="print:hidden">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#1a1412] px-5 py-3.5">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#141210] px-5 py-3.5">
           <div className="flex items-center gap-4">
             <Link
               href="/admin"
@@ -264,7 +264,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
               <ArrowLeft className="h-4 w-4" /> Admin
             </Link>
             <div>
-              <h1 className="font-editorial text-2xl font-bold leading-none text-[#faf6f0]">
+              <h1 className="font-editorial text-2xl font-bold leading-none text-[#fbf9f6]">
                 Écran Cuisine · Molino Pizza
               </h1>
               <p className="mt-0.5 text-xs text-[#b8a99c]">
@@ -280,7 +280,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
                 type="button"
                 onClick={() => setView('orders')}
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold ${
-                  view === 'orders' ? 'bg-[#b93824] text-white' : 'text-[#c7b9ac] hover:text-white'
+                  view === 'orders' ? 'bg-[#9a743b] text-white' : 'text-[#a79c91] hover:text-white'
                 }`}
               >
                 <Flame className="h-3.5 w-3.5" /> Commandes ({orders.length})
@@ -289,7 +289,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
                 type="button"
                 onClick={() => setView('recipes')}
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold ${
-                  view === 'recipes' ? 'bg-[#b93824] text-white' : 'text-[#c7b9ac] hover:text-white'
+                  view === 'recipes' ? 'bg-[#9a743b] text-white' : 'text-[#a79c91] hover:text-white'
                 }`}
               >
                 <BookOpen className="h-3.5 w-3.5" /> Fiches Recettes
@@ -316,7 +316,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
                   placeholder="Rechercher une pizza ou un ingrédient…"
                   value={recipeQuery}
                   onChange={(e) => setRecipeQuery(e.target.value)}
-                  className="min-h-[46px] w-full rounded-full border border-white/15 bg-[#1c1613] pr-4 pl-10 text-sm text-white outline-none focus:border-[#e5a862]"
+                  className="min-h-[46px] w-full rounded-full border border-white/15 bg-[#1c1613] pr-4 pl-10 text-sm text-white outline-none focus:border-[#c9ab78]"
                 />
               </div>
 
@@ -324,14 +324,14 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
                 {filteredRecipes.map((rec) => (
                   <article
                     key={rec.name}
-                    className="rounded-2xl border border-white/15 bg-[#1c1613] p-5"
+                    className="rounded-none border border-white/15 bg-[#1c1613] p-5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <h2 className="font-editorial text-2xl font-bold text-white">{rec.name}</h2>
                       <span
                         className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
                           rec.base === 'Tomate San Marzano'
-                            ? 'bg-[#b93824]/30 text-[#ff9b87]'
+                            ? 'bg-[#9a743b]/30 text-[#ff9b87]'
                             : 'bg-amber-500/20 text-amber-200'
                         }`}
                       >
@@ -385,7 +385,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
               </div>
             </div>
           ) : orders.length === 0 ? (
-            <div className="flex min-h-[65dvh] flex-col items-center justify-center rounded-3xl border border-white/10 bg-[#1a1412] text-center">
+            <div className="flex min-h-[65dvh] flex-col items-center justify-center rounded-none border border-white/10 bg-[#141210] text-center">
               <CheckCircle2 className="h-14 w-14 text-emerald-400" />
               <p className="font-editorial mt-4 text-3xl font-semibold">Cuisine à jour !</p>
               <p className="mt-2 text-sm text-[#b8a99c]">
@@ -406,7 +406,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
 
                 const borderClass =
                   order.status === 'pending'
-                    ? 'border-[#b93824] ring-1 ring-[#b93824]/40'
+                    ? 'border-[#9a743b] ring-1 ring-[#9a743b]/40'
                     : order.status === 'preparing'
                       ? 'border-amber-500'
                       : 'border-emerald-500';
@@ -414,7 +414,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
                 return (
                   <article
                     key={order.id}
-                    className={`flex flex-col justify-between rounded-2xl border-2 bg-[#1c1613] p-5 ${borderClass}`}
+                    className={`flex flex-col justify-between rounded-none border-2 bg-[#1c1613] p-5 ${borderClass}`}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
@@ -440,13 +440,13 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
                             </>
                           )}
                         </span>
-                        <span className="font-semibold text-[#e5a862]">
+                        <span className="font-semibold text-[#c9ab78]">
                           Créneau : {order.requested_time}
                         </span>
                         <span>· {order.customer_name}</span>
                       </div>
 
-                      <ul className="mt-4 space-y-2.5 rounded-xl bg-black/35 p-3.5">
+                      <ul className="mt-4 space-y-2.5 rounded-none bg-black/35 p-3.5">
                         {order.items.map((it, idx) => {
                           const matchedRecipe = PIZZAIOLO_RECIPES.find(
                             (r) => r.name.toLowerCase() === it.name.toLowerCase()
@@ -454,7 +454,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
                           return (
                             <li key={idx} className="border-b border-white/10 pb-2 last:border-0 last:pb-0">
                               <p className="text-lg font-bold text-white">
-                                <span className="text-[#e5a862]">{it.quantity}×</span> {it.name}
+                                <span className="text-[#c9ab78]">{it.quantity}×</span> {it.name}
                               </p>
                               {matchedRecipe && matchedRecipe.afterOven.length > 0 && (
                                 <p className="mt-0.5 text-xs text-emerald-300/90">
@@ -482,7 +482,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
                       </ul>
 
                       {order.notes && (
-                        <div className="mt-3 rounded-xl bg-amber-500/20 px-3 py-2 text-sm font-semibold text-amber-200">
+                        <div className="mt-3 rounded-none bg-amber-500/20 px-3 py-2 text-sm font-semibold text-amber-200">
                           NOTE : {order.notes}
                         </div>
                       )}
@@ -492,7 +492,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
                       <button
                         type="button"
                         onClick={() => printThermalTicket(order)}
-                        className="inline-flex min-h-[52px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/5 text-xs font-bold text-white hover:bg-white/15"
+                        className="inline-flex min-h-[52px] cursor-pointer items-center justify-center gap-1.5 rounded-none border border-white/20 bg-white/5 text-xs font-bold text-white hover:bg-white/15"
                       >
                         <Printer className="h-4 w-4" /> Ticket
                       </button>
@@ -501,7 +501,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
                         <button
                           type="button"
                           onClick={() => void advance(order.id, 'preparing')}
-                          className="col-span-2 inline-flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-500 text-sm font-extrabold text-black hover:bg-amber-400"
+                          className="col-span-2 inline-flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-none bg-amber-500 text-sm font-extrabold text-black hover:bg-amber-400"
                         >
                           <Flame className="h-5 w-5" /> METTRE AU FOUR
                         </button>
@@ -510,7 +510,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
                         <button
                           type="button"
                           onClick={() => void advance(order.id, 'ready')}
-                          className="col-span-2 inline-flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-extrabold text-black hover:bg-emerald-400"
+                          className="col-span-2 inline-flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-none bg-emerald-500 text-sm font-extrabold text-black hover:bg-emerald-400"
                         >
                           <CheckCircle2 className="h-5 w-5" /> MARQUER PRÊTE
                         </button>
@@ -519,7 +519,7 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
                         <button
                           type="button"
                           onClick={() => void advance(order.id, 'completed')}
-                          className="col-span-2 inline-flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-white text-sm font-extrabold text-black hover:bg-stone-200"
+                          className="col-span-2 inline-flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-none bg-white text-sm font-extrabold text-black hover:bg-stone-200"
                         >
                           REMISE / TERMINÉE
                         </button>
