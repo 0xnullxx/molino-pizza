@@ -27,7 +27,7 @@ import {
   SlidersHorizontal,
   Box,
   Image as ImageIcon,
-  MessageCircle,
+  Mail,
   Receipt,
 } from 'lucide-react';
 import type { MenuCategory, MenuItem, Order, Reservation, StoreSettings, Topping } from '@/lib/types';
@@ -104,12 +104,6 @@ function getTodayIso(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
-}
-
-function formatWaNumber(raw: string): string {
-  const digits = raw.replace(/\D/g, '');
-  if (digits.startsWith('0') && digits.length === 10) return `33${digits.slice(1)}`;
-  return digits;
 }
 
 export function StorefrontClient({ initialMenu, toppings, settings }: StorefrontClientProps) {
@@ -314,14 +308,6 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
       setResLoading(false);
     }
   }
-
-  const confirmedWaUrl = confirmedOrder
-    ? `https://wa.me/${formatWaNumber(settings.whatsapp_phone || '0953648754')}?text=${encodeURIComponent(
-        `Bonjour Molino Pizza ! Je viens de passer la commande ${confirmedOrder.order_code} (${
-          confirmedOrder.order_type === 'delivery' ? 'Livraison' : 'À emporter'
-        } · ${confirmedOrder.requested_time}) pour un total de ${formatPrice(confirmedOrder.total)}.`
-      )}`
-    : '';
 
   return (
     <div className="min-h-dvh bg-[#faf6f0] text-[#221916]">
@@ -830,20 +816,15 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
                   <strong>{confirmedRes.date}</strong> à <strong>{confirmedRes.time}</strong>.
                 </p>
                 <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-                  <a
-                    href={`https://wa.me/${formatWaNumber(settings.whatsapp_phone || '0953648754')}?text=${encodeURIComponent(
-                      `Bonjour Molino Pizza ! Je viens de réserver une table (${confirmedRes.reservation_code}) pour ${confirmedRes.guests} pers. le ${confirmedRes.date} à ${confirmedRes.time}.`
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#25D366] px-4 py-2 text-xs font-semibold text-[#0b2e17]"
-                  >
-                    <MessageCircle className="h-4 w-4" /> Confirmer sur WhatsApp
-                  </a>
+                  {confirmedRes.customer_email && (
+                    <p className="w-full text-xs font-medium text-[#35543b]">
+                      Un email de confirmation automatique a été envoyé à {confirmedRes.customer_email}.
+                    </p>
+                  )}
                   <button
                     type="button"
                     onClick={() => setConfirmedRes(null)}
-                    className="cursor-pointer rounded-full border border-[#1a1412] px-4 py-2 text-xs font-semibold text-[#1a1412]"
+                    className="cursor-pointer rounded-full border border-[#1a1412] px-4 py-2 text-xs font-semibold text-[#1a1412] hover:bg-[#1a1412] hover:text-white"
                   >
                     Nouvelle réservation
                   </button>
@@ -935,6 +916,20 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
                     placeholder="06 12 34 56 78"
                     value={resForm.customer_phone}
                     onChange={(e) => setResForm({ ...resForm, customer_phone: e.target.value })}
+                    className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-[#faf6f0]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#b93824] focus:bg-white"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label htmlFor="res-email" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#5c4f47]">
+                    Email (pour recevoir la confirmation automatique)
+                  </label>
+                  <input
+                    id="res-email"
+                    type="email"
+                    placeholder="vous@exemple.fr"
+                    value={resForm.customer_email}
+                    onChange={(e) => setResForm({ ...resForm, customer_email: e.target.value })}
                     className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-[#faf6f0]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#b93824] focus:bg-white"
                   />
                 </div>
@@ -1253,20 +1248,17 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
                   </p>
 
                   <div className="mt-5 flex flex-col gap-2.5">
+                    {confirmedOrder.customer_email && (
+                      <p className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[#35543b]">
+                        <Mail className="h-3.5 w-3.5" /> Reçu envoyé à {confirmedOrder.customer_email}
+                      </p>
+                    )}
                     <Link
                       href={`/suivi/${confirmedOrder.order_code}`}
                       className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#1a1412] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#b93824]"
                     >
                       <Receipt className="h-4 w-4" /> Voir mon reçu & suivi en direct
                     </Link>
-                    <a
-                      href={confirmedWaUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#25D366] px-5 py-2.5 text-xs font-semibold text-[#0b2e17]"
-                    >
-                      <MessageCircle className="h-4 w-4" /> Envoyer sur WhatsApp
-                    </a>
                   </div>
                 </div>
               ) : cartLines.length === 0 ? (
@@ -1391,6 +1383,22 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
                         value={orderForm.customer_phone}
                         onChange={(e) =>
                           setOrderForm({ ...orderForm, customer_phone: e.target.value })
+                        }
+                        className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 py-2 text-sm outline-none focus:border-[#b93824]"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="ord-email" className="mb-1 block text-xs font-semibold text-[#5c4f47]">
+                        Email (reçu & suivi par mail)
+                      </label>
+                      <input
+                        id="ord-email"
+                        type="email"
+                        placeholder="vous@exemple.fr"
+                        value={orderForm.customer_email}
+                        onChange={(e) =>
+                          setOrderForm({ ...orderForm, customer_email: e.target.value })
                         }
                         className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 py-2 text-sm outline-none focus:border-[#b93824]"
                       />

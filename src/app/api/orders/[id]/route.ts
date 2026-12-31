@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { updateOrderStatus } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/auth';
 import type { OrderStatus } from '@/lib/types';
+import { sendOrderStatusEmail } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +24,9 @@ export async function PATCH(
     const order = updateOrderStatus(Number(id), body.status);
     if (!order) {
       return NextResponse.json({ error: 'Commande introuvable' }, { status: 404 });
+    }
+    if (order.customer_email) {
+      void sendOrderStatusEmail(order);
     }
     return NextResponse.json({ order });
   } catch (err) {

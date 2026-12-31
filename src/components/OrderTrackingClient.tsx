@@ -7,7 +7,6 @@ import {
   Clock,
   Flame,
   Printer,
-  MessageCircle,
   ArrowLeft,
   Store,
   Truck,
@@ -95,14 +94,6 @@ export function OrderTrackingClient({
   }
 
   const currentIdx = STEPS.findIndex((s) => s.key === order.status);
-  const waText = encodeURIComponent(
-    `Bonjour Molino Pizza ! Voici ma commande ${order.order_code} (${
-      order.order_type === 'delivery' ? 'Livraison' : 'À emporter'
-    } · ${order.requested_time}) :\n` +
-      order.items.map((i) => `- ${i.quantity}x ${i.name}`).join('\n') +
-      `\nTotal : ${formatPrice(order.total)}`
-  );
-  const waUrl = `https://wa.me/${formatWaNumber(whatsappPhone || '0953648754')}?text=${waText}`;
 
   return (
     <div className="min-h-dvh bg-[#faf6f0] px-4 py-8 text-[#1f1714] sm:py-12 print:bg-white print:py-0">
@@ -249,23 +240,15 @@ export function OrderTrackingClient({
               Règlement sur place ou à la livraison (CB / Espèces)
             </p>
 
-            {/* Free Action Buttons */}
-            <div className="mt-6 grid gap-2.5 sm:grid-cols-2 print:hidden">
+            {/* Print / PDF Button */}
+            <div className="mt-6 print:hidden">
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-full border border-[#1a1412] px-4 py-2.5 text-xs font-semibold text-[#1a1412] hover:bg-[#1a1412] hover:text-white"
+                className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-[#1a1412] px-4 py-2.5 text-xs font-semibold text-[#1a1412] hover:bg-[#1a1412] hover:text-white"
               >
-                <Printer className="h-4 w-4" /> Imprimer / PDF
+                <Printer className="h-4 w-4" /> Imprimer / Enregistrer en PDF
               </button>
-              <a
-                href={waUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 py-2.5 text-xs font-semibold text-[#0b2e17] hover:bg-[#20bd5a]"
-              >
-                <MessageCircle className="h-4 w-4" /> Confirmer sur WhatsApp
-              </a>
             </div>
           </div>
         </div>

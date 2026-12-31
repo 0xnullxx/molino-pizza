@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createOrder, getSettings, listOrders } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/auth';
 import { sendNtfyNotification } from '@/lib/notify';
+import { sendOrderReceiptEmail } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,6 +66,10 @@ export async function POST(request: Request) {
         priority: 'urgent',
         tags: 'pizza,bell',
       });
+    }
+
+    if (order.customer_email) {
+      void sendOrderReceiptEmail(order);
     }
 
     return NextResponse.json({ order }, { status: 201 });

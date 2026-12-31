@@ -25,7 +25,7 @@ import {
   Store,
   Package,
   AlertTriangle,
-  MessageCircle,
+  Mail,
   Bell,
   Receipt,
 } from 'lucide-react';
@@ -647,11 +647,6 @@ export function AdminDashboard({
               <div className="grid gap-4 md:grid-cols-2">
                 {visibleOrders.map((order) => {
                   const meta = ORDER_STATUS_META[order.status];
-                  const waMessage =
-                    order.status === 'ready'
-                      ? `Bonjour ${order.customer_name}, votre commande Molino Pizza ${order.order_code} est prête ! À tout de suite au 5 Rue Sauffroy.`
-                      : `Bonjour ${order.customer_name}, votre commande Molino Pizza ${order.order_code} (${formatPrice(order.total)}) est bien prise en charge !`;
-                  const waHref = `https://wa.me/${formatWaPhone(order.customer_phone)}?text=${encodeURIComponent(waMessage)}`;
 
                   return (
                     <article
@@ -745,6 +740,11 @@ export function AdminDashboard({
                             Total : {formatPrice(order.total)}
                           </span>
                           <div className="flex items-center gap-1.5">
+                            {order.customer_email && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#ebf3ec] px-2.5 py-1 text-[11px] font-semibold text-[#35543b]">
+                                <Mail className="h-3 w-3" /> Mail auto
+                              </span>
+                            )}
                             <Link
                               href={`/suivi/${order.order_code}`}
                               target="_blank"
@@ -752,14 +752,6 @@ export function AdminDashboard({
                             >
                               <Receipt className="h-3 w-3" /> Reçu
                             </Link>
-                            <a
-                              href={waHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-full bg-[#25D366] px-2.5 py-1 text-[11px] font-semibold text-[#0b2e17]"
-                            >
-                              <MessageCircle className="h-3 w-3" /> WhatsApp
-                            </a>
                           </div>
                         </div>
 
@@ -820,9 +812,6 @@ export function AdminDashboard({
             ) : (
               reservations.map((res) => {
                 const meta = RES_STATUS_META[res.status];
-                const waHref = `https://wa.me/${formatWaPhone(res.customer_phone)}?text=${encodeURIComponent(
-                  `Bonjour ${res.customer_name}, votre table chez Molino Pizza pour ${res.guests} pers. le ${res.date} à ${res.time} (${res.reservation_code}) est bien confirmée ! À bientôt.`
-                )}`;
                 return (
                   <article
                     key={res.id}
@@ -853,14 +842,11 @@ export function AdminDashboard({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <a
-                        href={waHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-full bg-[#25D366] px-3 py-2 text-xs font-semibold text-[#0b2e17]"
-                      >
-                        <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
-                      </a>
+                      {res.customer_email && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#ebf3ec] px-2.5 py-1 text-[11px] font-semibold text-[#35543b]">
+                          <Mail className="h-3 w-3" /> Mail auto
+                        </span>
+                      )}
                       {res.status === 'pending' && (
                         <button
                           type="button"

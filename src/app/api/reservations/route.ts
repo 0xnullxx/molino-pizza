@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createReservation, getSettings, listReservations } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/auth';
 import { sendNtfyNotification } from '@/lib/notify';
+import { sendReservationReceivedEmail } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,6 +58,10 @@ export async function POST(request: Request) {
         priority: 'high',
         tags: 'calendar,fork_and_knife',
       });
+    }
+
+    if (reservation.customer_email) {
+      void sendReservationReceivedEmail(reservation);
     }
 
     return NextResponse.json({ reservation }, { status: 201 });

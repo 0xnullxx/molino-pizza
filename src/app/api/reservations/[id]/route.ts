@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { updateReservationStatus } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/auth';
 import type { ReservationStatus } from '@/lib/types';
+import { sendReservationStatusEmail } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +24,9 @@ export async function PATCH(
     const reservation = updateReservationStatus(Number(id), body.status);
     if (!reservation) {
       return NextResponse.json({ error: 'Réservation introuvable' }, { status: 404 });
+    }
+    if (reservation.customer_email) {
+      void sendReservationStatusEmail(reservation);
     }
     return NextResponse.json({ reservation });
   } catch (err) {
