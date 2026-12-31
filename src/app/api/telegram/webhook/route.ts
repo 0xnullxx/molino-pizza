@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import {
   getOrderByCode,
   getSettings,
+  linkCustomerTelegramById,
   linkOrderTelegramChat,
   setTelegramAdminChatId,
   updateOrderStatus,
@@ -106,10 +107,25 @@ export async function POST(request: Request) {
 
       if (text.startsWith('/start')) {
         const parts = text.split(/\s+/);
-        const orderCode = parts[1];
+        const param = parts[1] || '';
 
-        if (orderCode && orderCode.toUpperCase().startsWith('MOL-')) {
-          const order = linkOrderTelegramChat(orderCode, chatId) || getOrderByCode(orderCode);
+        if (param.toUpperCase().startsWith('CUST-')) {
+          const cid = Number(param.slice(5));
+          const cust = Number.isFinite(cid) ? linkCustomerTelegramById(cid, chatId) : null;
+          if (cust) {
+            await telegramCall('sendMessage', {
+              chat_id: chatId,
+              parse_mode: 'HTML',
+              text:
+                `✅ <b>Alertes automatiques activées pour ${cust.name} !</b>\n\n` +
+                `Désormais, à chaque nouvelle commande chez Molino Pizza, vous recevrez automatiquement ici votre ticket de caisse et les alertes <i>Au four / Prête</i> sans rien avoir à cliquer !`,
+            });
+            return NextResponse.json({ ok: true });
+          }
+        }
+
+        if (param.toUpperCase().startsWith('MOL-')) {
+          const order = linkOrderTelegramChat(param, chatId) || getOrderByCode(param);
           if (order) {
             const itemsText = order.items
               .map((i) => `• ${i.quantity}× ${i.name} — ${formatPrice(i.price * i.quantity)}`)

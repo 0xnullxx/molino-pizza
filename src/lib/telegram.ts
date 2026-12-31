@@ -98,6 +98,29 @@ export async function notifyAdminReservationTelegram(res: Reservation) {
   });
 }
 
+export async function notifyCustomerOrderCreatedTelegram(order: Order) {
+  if (!order.telegram_chat_id) return;
+
+  const itemsText = order.items
+    .map((i) => `• ${i.quantity}× ${i.name} — ${formatPrice(i.price * i.quantity)}`)
+    .join('\n');
+
+  const siteUrl = (process.env.SITE_URL || 'https://molino.loannvnrr.fr').replace(/\/$/, '');
+  const text =
+    `🍕 <b>Commande confirmée — ${order.order_code}</b>\n\n` +
+    `${itemsText}\n\n` +
+    `💶 <b>Total : ${formatPrice(order.total)}</b>\n` +
+    `⏱️ Créneau : ${order.requested_time}\n\n` +
+    `Suivi en direct : ${siteUrl}/suivi/${encodeURIComponent(order.order_code)}\n` +
+    `Vous recevrez ici les alertes automatiques dès la mise au four !`;
+
+  await telegramCall('sendMessage', {
+    chat_id: order.telegram_chat_id,
+    text,
+    parse_mode: 'HTML',
+  });
+}
+
 export async function notifyCustomerOrderTelegram(order: Order) {
   if (!order.telegram_chat_id) return;
 

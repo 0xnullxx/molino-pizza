@@ -86,6 +86,7 @@ export interface CustomerAccount {
   name: string;
   phone: string;
   default_address: string;
+  telegram_chat_id: string;
   created_at: string;
 }
 

@@ -12,6 +12,7 @@ import {
   User,
   Flame,
   Gift,
+  Send,
 } from 'lucide-react';
 import type { CustomerAccount, LoyaltyAccount, Order } from '@/lib/types';
 import { MolinoLogo } from './MolinoLogo';
@@ -300,27 +301,52 @@ export function CustomerAccountClient({
               </div>
             </div>
 
-            {/* Profile Info + Quick CTA */}
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e5d8c8] bg-white p-5">
-              <div className="flex items-center gap-3 text-sm">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#faf6f0] text-[#b93824]">
-                  <User className="h-5 w-5" />
+            {/* Profile Info + Auto Telegram Activation */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#e5d8c8] bg-white p-5">
+                <div className="flex items-center gap-3 text-sm">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#faf6f0] text-[#b93824]">
+                    <User className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-[#1a1412]">{customer.email}</p>
+                    <p className="text-xs text-[#665850]">{customer.phone} · Coordonnées pré-remplies</p>
+                  </div>
                 </div>
-                <div>
-                  <p className="font-semibold text-[#1a1412]">
-                    {customer.email} · {customer.phone}
-                  </p>
-                  <p className="text-xs text-[#665850]">
-                    Vos coordonnées sont pré-remplies automatiquement lors de vos commandes.
-                  </p>
-                </div>
+                <Link
+                  href="/#carte"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full bg-[#b93824] px-5 text-xs font-semibold text-white hover:bg-[#942919]"
+                >
+                  <Award className="h-4 w-4" /> Commander une pizza
+                </Link>
               </div>
-              <Link
-                href="/#carte"
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#b93824] px-5 text-xs font-semibold text-white hover:bg-[#942919]"
-              >
-                <Award className="h-4 w-4" /> Commander une pizza
-              </Link>
+
+              <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#e5d8c8] bg-white p-5">
+                <div>
+                  <p className="flex items-center gap-2 text-sm font-bold text-[#1a1412]">
+                    <Send className="h-4 w-4 text-sky-600" /> Suivi automatique Telegram
+                  </p>
+                  <p className="mt-1 text-xs text-[#665850]">
+                    {customer.telegram_chat_id
+                      ? 'Activé ! Vous recevez automatiquement tous vos tickets et alertes cuisson sur Telegram.'
+                      : 'Activez une seule fois pour recevoir automatiquement tous vos futurs tickets & suivis sur Telegram.'}
+                  </p>
+                </div>
+                {customer.telegram_chat_id ? (
+                  <span className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full bg-emerald-100 px-4 text-xs font-bold text-emerald-900">
+                    <Check className="h-4 w-4" /> Telegram connecté automatiquement
+                  </span>
+                ) : (
+                  <a
+                    href={`https://t.me/MolinoPizzaBOT?start=CUST-${customer.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full bg-sky-600 px-5 text-xs font-semibold text-white hover:bg-sky-700"
+                  >
+                    <Send className="h-4 w-4" /> Activer une seule fois sur Telegram
+                  </a>
+                )}
+              </div>
             </div>
 
             {/* Order History */}

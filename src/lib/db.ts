@@ -158,6 +158,7 @@ function ensureDb(): Database.Database {
   safeAlter(db, `ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'unpaid'`);
   safeAlter(db, `ALTER TABLE orders ADD COLUMN telegram_chat_id TEXT NOT NULL DEFAULT ''`);
   safeAlter(db, `ALTER TABLE reservations ADD COLUMN table_number INTEGER`);
+  safeAlter(db, `ALTER TABLE customers ADD COLUMN telegram_chat_id TEXT NOT NULL DEFAULT ''`);
 
   seedMenuIfEmpty(db);
   seedFormulesIfMissing(db);
@@ -807,7 +808,57 @@ export function linkOrderTelegramChat(orderCode: string, chatId: string): Order 
     chatId,
     orderCode.trim()
   );
-  return getOrderByCode(orderCode);
+  const order = getOrderByCode(orderCode);
+  if (order) {
+    // Also persist on matching customer account for future orders
+    if (order.customer_email) {
+      db.prepare('UPDATE customers SET telegram_chat_id = ? WHERE LOWER(email) = LOWER(?)').run(
+        chatId,
+        order.customer_email
+      );
+    }
+    const cleanPhone = normalizePhone(order.customer_phone);
+    if (cleanPhone) {
+      const custs = db.prepare('SELECT id, phone FROM customers').all() as Array<{ id: number; phone: string }>;
+      for (const c of custs) {
+        if (normalizePhone(c.phone) === cleanPhone) {
+          db.prepare('UPDATE customers SET telegram_chat_id = ? WHERE id = ?').run(chatId, c.id);
+        }
+      }
+    }
+  }
+  return order;
+}
+
+export function linkCustomerTelegramById(customerId: number, chatId: string): CustomerAccount | null {
+  const db = ensureDb();
+  db.prepare('UPDATE customers SET telegram_chat_id = ? WHERE id = ?').run(chatId.trim(), customerId);
+  return getCustomerById(customerId);
+}
+
+export function findTelegramChatIdForCustomer(email: string, phone: string): string {
+  const db = ensureDb();
+  if (email.trim()) {
+    const byEmail = db
+      .prepare("SELECT telegram_chat_id FROM customers WHERE LOWER(email) = LOWER(?) AND telegram_chat_id != ''")
+      .get(email.trim()) as { telegram_chat_id: string } | undefined;
+    if (byEmail?.telegram_chat_id) return byEmail.telegram_chat_id;
+  }
+  const cleanPhone = normalizePhone(phone);
+  if (cleanPhone) {
+    const custs = db
+      .prepare("SELECT phone, telegram_chat_id FROM customers WHERE telegram_chat_id != ''")
+      .all() as Array<{ phone: string; telegram_chat_id: string }>;
+    const foundCust = custs.find((c) => normalizePhone(c.phone) === cleanPhone);
+    if (foundCust) return foundCust.telegram_chat_id;
+
+    const prevOrders = db
+      .prepare("SELECT customer_phone, telegram_chat_id FROM orders WHERE telegram_chat_id != '' ORDER BY id DESC LIMIT 100")
+      .all() as Array<{ customer_phone: string; telegram_chat_id: string }>;
+    const foundOrd = prevOrders.find((o) => normalizePhone(o.customer_phone) === cleanPhone);
+    if (foundOrd) return foundOrd.telegram_chat_id;
+  }
+  return '';
 }
 
 // Inventory CRUD
@@ -997,14 +1048,18 @@ export function createOrder(data: {
   const total = Math.max(0, Number((subtotal - discountAmount).toFixed(2)));
   const code = generateCode('MOL');
   const paymentMethod: PaymentMethod = data.payment_method === 'stripe' ? 'stripe' : 'onsite';
+  const knownTelegramChatId = findTelegramChatIdForCustomer(
+    data.customer_email || '',
+    data.customer_phone
+  );
 
   const info = db
     .prepare(
       `INSERT INTO orders (
         order_code, customer_name, customer_phone, customer_email,
         order_type, delivery_address, requested_time, items_json, total,
-        promo_code, discount_amount, payment_method, payment_status, notes, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', ?, 'pending')`
+        promo_code, discount_amount, payment_method, payment_status, telegram_chat_id, notes, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', ?, ?, 'pending')`
     )
     .run(
       code,
@@ -1019,6 +1074,7 @@ export function createOrder(data: {
       appliedPromo,
       discountAmount,
       paymentMethod,
+      knownTelegramChatId,
       (data.notes || '').trim()
     );
 
@@ -1190,7 +1246,7 @@ export function getCustomerByEmail(email: string): (CustomerAccount & { password
 export function getCustomerById(id: number): CustomerAccount | null {
   const db = ensureDb();
   const row = db
-    .prepare('SELECT id, email, name, phone, default_address, created_at FROM customers WHERE id = ?')
+    .prepare('SELECT id, email, name, phone, default_address, telegram_chat_id, created_at FROM customers WHERE id = ?')
     .get(id) as CustomerAccount | undefined;
   return row || null;
 }

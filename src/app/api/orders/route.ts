@@ -3,7 +3,7 @@ import { createOrder, getSettings, listOrders } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/auth';
 import { sendNtfyNotification } from '@/lib/notify';
 import { sendOrderReceiptEmail } from '@/lib/email';
-import { notifyAdminOrderTelegram } from '@/lib/telegram';
+import { notifyAdminOrderTelegram, notifyCustomerOrderCreatedTelegram } from '@/lib/telegram';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,6 +75,9 @@ export async function POST(request: Request) {
       void sendOrderReceiptEmail(order);
     }
     void notifyAdminOrderTelegram(order);
+    if (order.telegram_chat_id) {
+      void notifyCustomerOrderCreatedTelegram(order);
+    }
 
     return NextResponse.json({ order, loyalty }, { status: 201 });
   } catch (err) {
