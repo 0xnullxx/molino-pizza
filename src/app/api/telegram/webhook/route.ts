@@ -1,11 +1,14 @@
 import { NextResponse } from 'next/server';
 import {
   getOrderByCode,
+  getSettings,
   linkOrderTelegramChat,
+  setTelegramAdminChatId,
   updateOrderStatus,
   updateReservationStatus,
   upsertTelegramSubscriber,
 } from '@/lib/db';
+import { getAdminPassword } from '@/lib/auth';
 import { notifyCustomerOrderTelegram, telegramCall } from '@/lib/telegram';
 import { sendOrderStatusEmail, sendReservationStatusEmail } from '@/lib/email';
 import type { OrderStatus, ReservationStatus } from '@/lib/types';
@@ -20,11 +23,12 @@ export async function POST(request: Request) {
   try {
     const update = await request.json();
 
-    // 1. Handle inline button clicks from the pizzaiolo (admin chat)
+    // 1. Inline button clicks from pizzaiolo
     if (update.callback_query) {
       const cb = update.callback_query;
       const chatId = String(cb.message?.chat?.id || '');
-      const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID || '';
+      const settings = getSettings();
+      const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID || settings.telegram_admin_chat_id || '';
 
       if (adminChatId && chatId !== adminChatId) {
         await telegramCall('answerCallbackQuery', {
@@ -69,13 +73,34 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    // 2. Handle customer /start messages
+    // 2. Incoming text commands
     if (update.message?.text) {
       const msg = update.message;
       const chatId = String(msg.chat.id);
       const text = String(msg.text).trim();
       const firstName = String(msg.from?.first_name || '');
       const username = String(msg.from?.username || '');
+
+      // Pizzaiolo pairing: /admin <ADMIN_PASSWORD>
+      if (text.startsWith('/admin')) {
+        const pass = text.replace(/^\/admin\s*/, '').trim();
+        if (pass && pass === getAdminPassword()) {
+          setTelegramAdminChatId(chatId);
+          await telegramCall('sendMessage', {
+            chat_id: chatId,
+            parse_mode: 'HTML',
+            text:
+              `👨‍🍳 <b>Compte Pizzaiolo connecté !</b>\n\n` +
+              `Vous recevrez désormais ici toutes les nouvelles commandes et réservations Molino Pizza avec les boutons <i>Mettre au four / Prête / Confirmer</i>.`,
+          });
+        } else {
+          await telegramCall('sendMessage', {
+            chat_id: chatId,
+            text: '❌ Mot de passe incorrect. Utilisez : /admin <mot_de_passe>',
+          });
+        }
+        return NextResponse.json({ ok: true });
+      }
 
       upsertTelegramSubscriber(chatId, username, firstName);
 

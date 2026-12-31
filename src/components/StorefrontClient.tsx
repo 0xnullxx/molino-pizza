@@ -161,6 +161,12 @@ export function StorefrontClient({
   const [removedIngredients, setRemovedIngredients] = useState<string[]>([]);
   const [cookingPref, setCookingPref] = useState<string>('Normale');
 
+  // Formula configurator modal state
+  const [formulaItem, setFormulaItem] = useState<MenuItem | null>(null);
+  const [formulaPizzas, setFormulaPizzas] = useState<string[]>([]);
+  const [formulaDrinks, setFormulaDrinks] = useState<string[]>([]);
+  const [formulaDessert, setFormulaDessert] = useState<string>('Tiramisu Cacao Maison');
+
   // Cart state (supports customized lines)
   const [cartLines, setCartLines] = useState<CartLine[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
@@ -272,6 +278,48 @@ export function StorefrontClient({
     const chosenExtras = toppings.filter((t) => selectedExtraIds.includes(t.id));
     addLineToCart(customizingItem, chosenExtras, removedIngredients, cookingPref);
     setCustomizingItem(null);
+  }
+
+  const availablePizzas = useMemo(
+    () => initialMenu.filter((m) => m.category === 'signatures' || m.category === 'classiques'),
+    [initialMenu]
+  );
+  const availableDrinks = useMemo(
+    () => initialMenu.filter((m) => m.category === 'boissons'),
+    [initialMenu]
+  );
+
+  function getFormulaSpec(item: MenuItem) {
+    const lower = item.name.toLowerCase();
+    if (lower.includes('famille')) {
+      return { pizzaCount: 3, drinkCount: 3, hasDessertChoice: false, fixedDessert: 'Pizza au Nutella (26 cm)' };
+    }
+    if (lower.includes('duo')) {
+      return { pizzaCount: 2, drinkCount: 2, hasDessertChoice: true, fixedDessert: '' };
+    }
+    return { pizzaCount: 1, drinkCount: 1, hasDessertChoice: true, fixedDessert: '' };
+  }
+
+  function openFormulaModal(item: MenuItem) {
+    const spec = getFormulaSpec(item);
+    const defaultPizza = availablePizzas[0]?.name || 'Margherita';
+    const defaultDrink = availableDrinks[0]?.name || 'San Pellegrino (50 cl)';
+    setFormulaItem(item);
+    setFormulaPizzas(Array.from({ length: spec.pizzaCount }, () => defaultPizza));
+    setFormulaDrinks(Array.from({ length: spec.drinkCount }, () => defaultDrink));
+    setFormulaDessert('Tiramisu Cacao Maison');
+  }
+
+  function confirmFormula() {
+    if (!formulaItem) return;
+    const spec = getFormulaSpec(formulaItem);
+    const summaryParts = [
+      `Pizzas : ${formulaPizzas.join(', ')}`,
+      `Boissons : ${formulaDrinks.join(', ')}`,
+      `Dessert : ${spec.hasDessertChoice ? formulaDessert : spec.fixedDessert}`,
+    ];
+    addLineToCart(formulaItem, [], [], summaryParts.join(' · '));
+    setFormulaItem(null);
   }
 
   const customizingTotal = useMemo(() => {
@@ -830,24 +878,37 @@ export function StorefrontClient({
 
                     {settings.orders_enabled && (
                       <div className="mt-5 flex items-center justify-end gap-2 border-t border-[#f0e7dc] pt-3.5">
-                        {isPizza && (
+                        {item.category === 'formules' ? (
                           <button
                             type="button"
-                            onClick={() => openCustomizeModal(item)}
-                            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-[#d8c8b6] bg-[#faf6f0] px-3.5 py-2 text-xs font-semibold text-[#1a1412] transition-colors hover:border-[#b93824] hover:text-[#b93824]"
+                            onClick={() => openFormulaModal(item)}
+                            className="inline-flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#b93824] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#942919]"
                           >
                             <SlidersHorizontal className="h-3.5 w-3.5" />
-                            <span>Personnaliser</span>
+                            <span>Composer ma formule</span>
                           </button>
+                        ) : (
+                          <>
+                            {isPizza && (
+                              <button
+                                type="button"
+                                onClick={() => openCustomizeModal(item)}
+                                className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-[#d8c8b6] bg-[#faf6f0] px-3.5 py-2 text-xs font-semibold text-[#1a1412] transition-colors hover:border-[#b93824] hover:text-[#b93824]"
+                              >
+                                <SlidersHorizontal className="h-3.5 w-3.5" />
+                                <span>Personnaliser</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => addLineToCart(item)}
+                              className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full bg-[#1a1412] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#b93824]"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              <span>Ajouter</span>
+                            </button>
+                          </>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => addLineToCart(item)}
-                          className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full bg-[#1a1412] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#b93824]"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          <span>Ajouter</span>
-                        </button>
                       </div>
                     )}
                   </div>
@@ -1218,6 +1279,137 @@ export function StorefrontClient({
           </div>
         </div>
       </footer>
+
+      {/* Formula Configurator Modal */}
+      {formulaItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Composer ${formulaItem.name}`}
+            className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-[#faf6f0] shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#e5d8c8] px-5 py-4">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#b93824]">
+                  Composez votre formule
+                </p>
+                <h2 className="font-editorial text-2xl font-semibold text-[#1a1412]">
+                  {formulaItem.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormulaItem(null)}
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#dfd1c0] hover:bg-white"
+                aria-label="Fermer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+              {/* Pizzas selection */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c4f47]">
+                  Choisissez vos pizzas ({formulaPizzas.length})
+                </h3>
+                {formulaPizzas.map((selected, idx) => (
+                  <div key={idx}>
+                    <label className="mb-1 block text-xs font-medium text-[#665850]">
+                      Pizza #{idx + 1}
+                    </label>
+                    <select
+                      value={selected}
+                      onChange={(e) => {
+                        const next = [...formulaPizzas];
+                        next[idx] = e.target.value;
+                        setFormulaPizzas(next);
+                      }}
+                      className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 text-sm outline-none focus:border-[#b93824]"
+                    >
+                      {availablePizzas.map((p) => (
+                        <option key={p.id} value={p.name}>
+                          {p.name} ({p.category === 'signatures' ? 'Signature' : 'Classique'})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+
+              {/* Drinks selection */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c4f47]">
+                  Choisissez vos boissons ({formulaDrinks.length})
+                </h3>
+                {formulaDrinks.map((selected, idx) => (
+                  <div key={idx}>
+                    <label className="mb-1 block text-xs font-medium text-[#665850]">
+                      Boisson #{idx + 1}
+                    </label>
+                    <select
+                      value={selected}
+                      onChange={(e) => {
+                        const next = [...formulaDrinks];
+                        next[idx] = e.target.value;
+                        setFormulaDrinks(next);
+                      }}
+                      className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 text-sm outline-none focus:border-[#b93824]"
+                    >
+                      {availableDrinks.map((d) => (
+                        <option key={d.id} value={d.name}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+
+              {/* Dessert selection */}
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c4f47]">
+                  Dessert inclus
+                </h3>
+                {getFormulaSpec(formulaItem).hasDessertChoice ? (
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {['Tiramisu Cacao Maison', 'Cannoli Siciliens (×3)'].map((des) => (
+                      <button
+                        key={des}
+                        type="button"
+                        onClick={() => setFormulaDessert(des)}
+                        className={`min-h-[44px] cursor-pointer rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                          formulaDessert === des
+                            ? 'border-[#35543b] bg-[#35543b] text-white'
+                            : 'border-[#dfd1c0] bg-white text-[#3b2f2a]'
+                        }`}
+                      >
+                        {des}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-2 rounded-xl border border-[#e5d8c8] bg-white px-3.5 py-3 text-sm font-semibold text-[#1a1412]">
+                    Pizza au Nutella (26 cm) incluse
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="border-t border-[#e5d8c8] bg-white px-5 py-4">
+              <button
+                type="button"
+                onClick={confirmFormula}
+                className="flex min-h-[48px] w-full cursor-pointer items-center justify-between rounded-full bg-[#b93824] px-6 py-3 text-sm font-semibold text-white hover:bg-[#942919]"
+              >
+                <span>Ajouter la formule au panier</span>
+                <span className="tabular-nums">{formatPrice(formulaItem.price)}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Pizza Customization Modal */}
       {customizingItem && (

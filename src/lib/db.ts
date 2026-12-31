@@ -1138,7 +1138,15 @@ export function getSettings(): StoreSettings {
       'Ouvert tous les soirs dès 18h30 · Lun–Mer & Dim 18h30–23h30 · Jeu–Sam 18h30–00h30',
     ntfy_topic: map.get('ntfy_topic') || '',
     whatsapp_phone: map.get('whatsapp_phone') || '0953648754',
+    telegram_admin_chat_id: map.get('telegram_admin_chat_id') || '',
   };
+}
+
+export function setTelegramAdminChatId(chatId: string) {
+  const db = ensureDb();
+  db.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  ).run('telegram_admin_chat_id', chatId.trim());
 }
 
 export function updateSettings(patch: Partial<StoreSettings>): StoreSettings {

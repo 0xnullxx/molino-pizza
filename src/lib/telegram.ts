@@ -1,10 +1,12 @@
 import type { Order, Reservation } from './types';
+import { getSettings } from './db';
 
 function getTelegramConfig() {
+  const settings = getSettings();
   return {
     token: process.env.TELEGRAM_BOT_TOKEN || '',
-    adminChatId: process.env.TELEGRAM_ADMIN_CHAT_ID || '',
-    botUsername: process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || '',
+    adminChatId: process.env.TELEGRAM_ADMIN_CHAT_ID || settings.telegram_admin_chat_id || '',
+    botUsername: process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || 'MolinoPizzaBOT',
   };
 }
 
@@ -37,7 +39,7 @@ export async function notifyAdminOrderTelegram(order: Order) {
       let s = `• <b>${it.quantity}× ${it.name}</b>`;
       if (it.extras?.length) s += ` (+ ${it.extras.map((e) => e.name).join(', ')})`;
       if (it.removed?.length) s += ` [SANS: ${it.removed.join(', ')}]`;
-      if (it.cooking && it.cooking !== 'Normale') s += ` (${it.cooking})`;
+      if (it.cooking && it.cooking !== 'Normale') s += `\n   ↳ ${it.cooking}`;
       return s;
     })
     .join('\n');

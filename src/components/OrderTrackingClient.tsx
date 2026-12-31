@@ -102,9 +102,75 @@ export function OrderTrackingClient({
   const currentIdx = STEPS.findIndex((s) => s.key === activeStatus);
 
   return (
-    <div className="min-h-dvh bg-[#faf6f0] px-4 py-8 text-[#1f1714] sm:py-12 print:bg-white print:py-0">
-      <div className="mx-auto max-w-xl">
-        <div className="mb-5 flex items-center justify-between print:hidden">
+    <div className="min-h-dvh bg-[#faf6f0] px-4 py-8 text-[#1f1714] sm:py-12 print:min-h-0 print:bg-white print:p-0">
+      {/* DEDICATED CRISP PRINTABLE RECEIPT (Thermal / A4 friendly) */}
+      <div className="mx-auto hidden max-w-[360px] bg-white p-6 font-mono text-xs text-black print:block">
+        <div className="text-center">
+          <p className="text-lg font-bold tracking-widest">MOLINO PIZZA</p>
+          <p className="mt-0.5">5 Rue Sauffroy · 75017 Paris</p>
+          <p>Tél. : 09 53 64 87 54</p>
+          <p className="mt-2 border-y border-dashed border-black py-1.5 text-sm font-bold">
+            TICKET DE CAISSE · {order.order_code}
+          </p>
+        </div>
+
+        <div className="mt-3 space-y-0.5 text-[11px]">
+          <p>Date : {order.created_at.replace('T', ' ').slice(0, 16)}</p>
+          <p>Client : {order.customer_name}</p>
+          <p>
+            Service : {order.order_type === 'delivery' ? 'Livraison' : 'À emporter'} ·{' '}
+            {order.requested_time}
+          </p>
+        </div>
+
+        <div className="my-3 border-t border-dashed border-black pt-2">
+          {order.items.map((item, idx) => (
+            <div key={idx} className="mb-2">
+              <div className="flex justify-between font-bold">
+                <span>
+                  {item.quantity}x {item.name}
+                </span>
+                <span>{formatPrice(item.price * item.quantity)}</span>
+              </div>
+              {item.extras && item.extras.length > 0 && (
+                <p className="pl-2 text-[10px]">
+                  + {item.extras.map((e) => e.name).join(', ')}
+                </p>
+              )}
+              {item.removed && item.removed.length > 0 && (
+                <p className="pl-2 text-[10px]">SANS : {item.removed.join(', ')}</p>
+              )}
+              {item.cooking && item.cooking !== 'Normale' && (
+                <p className="pl-2 text-[10px]">{item.cooking}</p>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {order.notes && (
+          <div className="mb-3 border-t border-dashed border-black pt-2 text-[11px]">
+            <strong>Note :</strong> {order.notes}
+          </div>
+        )}
+
+        <div className="border-t-2 border-black pt-2">
+          <div className="flex justify-between text-base font-bold">
+            <span>TOTAL TTC</span>
+            <span>{formatPrice(order.total)}</span>
+          </div>
+          <p className="mt-1 text-right text-[10px]">TVA incluse · Règlement sur place / livraison</p>
+        </div>
+
+        <div className="mt-4 border-t border-dashed border-black pt-3 text-center text-[10px]">
+          <p className="font-bold">Merci pour votre visite ! Buon Appetito !</p>
+          <p className="mt-0.5">Commandez en direct (-10% code DIRECT10) :</p>
+          <p className="font-bold">molino.loannvnrr.fr</p>
+        </div>
+      </div>
+
+      {/* SCREEN VIEW */}
+      <div className="mx-auto max-w-xl print:hidden">
+        <div className="mb-5 flex items-center justify-between">
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#665850] hover:text-[#1a1412]"
@@ -116,15 +182,14 @@ export function OrderTrackingClient({
           </span>
         </div>
 
-        <div className="overflow-hidden rounded-3xl border border-[#e5d8c8] bg-white shadow-md print:border-0 print:shadow-none">
-          {/* Receipt Header */}
-          <div className="border-b border-white/10 bg-[#1a1412] px-6 py-5 text-[#faf6f0] print:bg-white print:text-black">
+        <div className="overflow-hidden rounded-3xl border border-[#e5d8c8] bg-white shadow-md">
+          <div className="border-b border-white/10 bg-[#1a1412] px-6 py-5 text-[#faf6f0]">
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 <MolinoLogo size={44} />
                 <div>
                   <p className="font-editorial text-2xl font-bold leading-none">Molino Pizza</p>
-                  <p className="mt-1 text-xs text-[#c7b9ac] print:text-neutral-600">
+                  <p className="mt-1 text-xs text-[#c7b9ac]">
                     5 Rue Sauffroy, 75017 Paris · 09 53 64 87 54
                   </p>
                 </div>
@@ -136,14 +201,10 @@ export function OrderTrackingClient({
             </div>
           </div>
 
-          {/* Animated Kitchen Scene */}
-          <div className="print:hidden">
-            <PizzaOrderAnimation status={activeStatus} orderType={order.order_type} />
-          </div>
+          <PizzaOrderAnimation status={activeStatus} orderType={order.order_type} />
 
-          {/* Optional demo stage switcher (?demo=1) */}
           {isDemoMode && (
-            <div className="flex flex-wrap items-center justify-center gap-1.5 border-b border-[#efe6db] bg-[#faf6f0] px-4 py-2.5 print:hidden">
+            <div className="flex flex-wrap items-center justify-center gap-1.5 border-b border-[#efe6db] bg-[#faf6f0] px-4 py-2.5">
               <span className="mr-1 text-[11px] font-semibold text-[#665850]">Démo :</span>
               {STEPS.map((s) => (
                 <button
@@ -162,7 +223,6 @@ export function OrderTrackingClient({
             </div>
           )}
 
-          {/* Compact Progress Bar */}
           <div className="border-b border-[#efe6db] px-6 py-5">
             {activeStatus !== 'cancelled' && (
               <div className="grid grid-cols-4 gap-2">
@@ -218,7 +278,6 @@ export function OrderTrackingClient({
             </div>
           </div>
 
-          {/* Itemized Receipt */}
           <div className="px-6 py-6">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#8c7b6f]">
               Client : {order.customer_name}
@@ -243,7 +302,7 @@ export function OrderTrackingClient({
                         </p>
                       )}
                       {item.cooking && item.cooking !== 'Normale' && (
-                        <p className="mt-0.5 text-xs text-[#665850]">Cuisson : {item.cooking}</p>
+                        <p className="mt-0.5 text-xs text-[#665850]">{item.cooking}</p>
                       )}
                     </div>
                     <span className="shrink-0 font-semibold tabular-nums">
@@ -268,13 +327,13 @@ export function OrderTrackingClient({
               Règlement sur place ou à la livraison (CB / Espèces)
             </p>
 
-            <div className="mt-6 print:hidden">
+            <div className="mt-6">
               <button
                 type="button"
                 onClick={() => window.print()}
                 className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-[#1a1412] px-4 py-2.5 text-xs font-semibold text-[#1a1412] hover:bg-[#1a1412] hover:text-white"
               >
-                <Printer className="h-4 w-4" /> Imprimer / Enregistrer en PDF
+                <Printer className="h-4 w-4" /> Imprimer le ticket de caisse / PDF
               </button>
             </div>
           </div>

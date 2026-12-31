@@ -1,9 +1,120 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Flame, CheckCircle2, Clock, Printer, RefreshCw, Truck, Store } from 'lucide-react';
+import {
+  ArrowLeft,
+  Flame,
+  CheckCircle2,
+  Clock,
+  Printer,
+  RefreshCw,
+  Truck,
+  Store,
+  BookOpen,
+  Search,
+  Sparkles,
+} from 'lucide-react';
 import type { Order, OrderStatus } from '@/lib/types';
+
+interface PizzaRecipe {
+  name: string;
+  base: 'Tomate San Marzano' | 'Crème fraîche' | 'Crème Gorgonzola DOP';
+  beforeOven: string[];
+  afterOven: string[];
+  ovenNote?: string;
+}
+
+const PIZZAIOLO_RECIPES: PizzaRecipe[] = [
+  {
+    name: 'Bresaola Burrata',
+    base: 'Tomate San Marzano',
+    beforeOven: ['Mozzarella fior di latte', 'Origan'],
+    afterOven: ['Bresaola', 'Burrata entière', 'Pesto basilic', 'Tomates cerises', 'Roquette', 'Copeaux parmesan', 'Huile d’olive'],
+    ovenNote: 'Ne jamais enfourner la burrata ni la roquette !',
+  },
+  {
+    name: 'Burrata',
+    base: 'Tomate San Marzano',
+    beforeOven: ['Mozzarella fior di latte'],
+    afterOven: ['Burrata fraîche entière', 'Tomates cerises', 'Pesto basilic', 'Roquette fraîche'],
+    ovenNote: 'Burrata posée fraîche au centre en sortie de four.',
+  },
+  {
+    name: 'Honey Pepperoni',
+    base: 'Tomate San Marzano',
+    beforeOven: ['Mozzarella fondante', 'Pepperoni (tranches fines)', 'Origan'],
+    afterOven: ['Filet de miel pimenté en spirale'],
+    ovenNote: 'Bien croustiller les bords du pepperoni.',
+  },
+  {
+    name: 'Azzurra',
+    base: 'Crème fraîche',
+    beforeOven: ['Mozzarella fior di latte', 'Gorgonzola DOP', 'Noix'],
+    afterOven: ['Roquette fraîche', 'Copeaux de parmesan affiné'],
+  },
+  {
+    name: 'Los Pollos',
+    base: 'Tomate San Marzano',
+    beforeOven: ['Mozzarella', 'Poulet mariné rôti', 'Poivrons', 'Oignons rouges', 'Origan'],
+    afterOven: ['Filet d’huile d’olive'],
+  },
+  {
+    name: 'Margherita',
+    base: 'Tomate San Marzano',
+    beforeOven: ['Mozzarella fior di latte', 'Olives Taggiasca', 'Origan'],
+    afterOven: ['Feuilles de basilic frais', 'Filet d’huile d’olive'],
+  },
+  {
+    name: 'Reine',
+    base: 'Tomate San Marzano',
+    beforeOven: ['Mozzarella fior di latte', 'Champignons frais', 'Origan'],
+    afterOven: ['Jambon blanc italien (plié en sortie de four ou mi-cuisson)'],
+  },
+  {
+    name: 'Quatre Fromages',
+    base: 'Crème Gorgonzola DOP',
+    beforeOven: ['Mozzarella fior di latte', 'Taleggio DOP', 'Fromage de chèvre', 'Origan'],
+    afterOven: ['Tour de poivre noir'],
+  },
+  {
+    name: 'Calzone',
+    base: 'Tomate San Marzano',
+    beforeOven: ['Mozzarella', 'Jambon blanc', 'Œuf fermier (au centre)', 'Origan'],
+    afterOven: ['Repliée en chausson · Brosser huile d’olive en sortie'],
+    ovenNote: 'Cuisson légèrement plus longue pour cuire le cœur.',
+  },
+  {
+    name: 'Carbonara',
+    base: 'Crème fraîche',
+    beforeOven: ['Mozzarella', 'Lardons fumés', 'Œuf (ajouté en fin de cuisson)'],
+    afterOven: ['Parmesan râpé', 'Poivre noir du moulin'],
+  },
+  {
+    name: 'Chèvre Miel Bio',
+    base: 'Crème fraîche',
+    beforeOven: ['Mozzarella fior di latte', 'Bûche de chèvre', 'Origan'],
+    afterOven: ['Généreux filet de miel bio en sortie de four'],
+  },
+  {
+    name: 'Végétarienne',
+    base: 'Tomate San Marzano',
+    beforeOven: ['Mozzarella', 'Légumes grillés', 'Champignons frais', 'Poivrons', 'Olives Taggiasca'],
+    afterOven: ['Basilic frais', 'Huile d’olive'],
+  },
+  {
+    name: 'Quatre Saisons',
+    base: 'Tomate San Marzano',
+    beforeOven: ['Mozzarella', 'Jambon blanc', 'Champignons', 'Cœurs d’artichauts', 'Olives Taggiasca', 'Origan'],
+    afterOven: ['Huile d’olive'],
+  },
+  {
+    name: 'Orientale',
+    base: 'Tomate San Marzano',
+    beforeOven: ['Mozzarella', 'Merguez grillées', 'Poivrons doux', 'Oignons rouges', 'Olives noires', 'Origan'],
+    afterOven: [],
+  },
+];
 
 function minutesSince(isoSqlite: string): number {
   const normalized = isoSqlite.includes('T') ? isoSqlite : isoSqlite.replace(' ', 'T') + 'Z';
@@ -32,9 +143,11 @@ function playKdsBell() {
 }
 
 export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
+  const [view, setView] = useState<'orders' | 'recipes'>('orders');
   const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [nowTick, setNowTick] = useState(0);
   const [printingOrder, setPrintingOrder] = useState<Order | null>(null);
+  const [recipeQuery, setRecipeQuery] = useState('');
   const countRef = useRef(initialOrders.length);
 
   const refresh = useCallback(async () => {
@@ -82,40 +195,58 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
     }, 100);
   }
 
+  const filteredRecipes = useMemo(() => {
+    const q = recipeQuery.trim().toLowerCase();
+    if (!q) return PIZZAIOLO_RECIPES;
+    return PIZZAIOLO_RECIPES.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.base.toLowerCase().includes(q) ||
+        r.beforeOven.some((i) => i.toLowerCase().includes(q)) ||
+        r.afterOven.some((i) => i.toLowerCase().includes(q))
+    );
+  }, [recipeQuery]);
+
   return (
     <div className="min-h-dvh bg-[#110d0b] text-[#faf6f0]" data-tick={nowTick}>
       {/* Thermal 80mm Print-Only Ticket */}
       {printingOrder && (
-        <div className="hidden bg-white p-4 font-mono text-xs text-black print:block">
+        <div className="mx-auto hidden max-w-[320px] bg-white p-4 font-mono text-xs text-black print:block">
           <p className="text-center text-base font-bold">MOLINO PIZZA · CUISINE</p>
-          <p className="text-center">--------------------------------</p>
-          <p className="text-sm font-bold">
-            {printingOrder.order_code} · {printingOrder.order_type === 'delivery' ? 'LIVRAISON' : 'EMPORTER'}
+          <p className="text-center text-[10px]">5 Rue Sauffroy, 75017 Paris</p>
+          <p className="my-1 border-y border-dashed border-black py-1 text-center text-sm font-bold">
+            {printingOrder.order_code} ·{' '}
+            {printingOrder.order_type === 'delivery' ? 'LIVRAISON' : 'À EMPORTER'}
           </p>
           <p>Créneau : {printingOrder.requested_time}</p>
           <p>
             Client : {printingOrder.customer_name} ({printingOrder.customer_phone})
           </p>
           {printingOrder.delivery_address && <p>Adresse : {printingOrder.delivery_address}</p>}
-          <p>--------------------------------</p>
-          {printingOrder.items.map((it, i) => (
-            <div key={i} className="my-1.5">
-              <p className="text-sm font-bold">
-                {it.quantity}x {it.name}
-              </p>
-              {it.extras?.length ? <p>  + {it.extras.map((e) => e.name).join(', ')}</p> : null}
-              {it.removed?.length ? <p>  SANS: {it.removed.join(', ')}</p> : null}
-              {it.cooking && it.cooking !== 'Normale' ? <p>  CUISSON: {it.cooking}</p> : null}
-            </div>
-          ))}
+          <div className="my-2 border-t border-dashed border-black pt-2">
+            {printingOrder.items.map((it, i) => (
+              <div key={i} className="my-2">
+                <p className="text-sm font-bold">
+                  {it.quantity}x {it.name}
+                </p>
+                {it.extras?.length ? (
+                  <p className="pl-2 font-bold">+ {it.extras.map((e) => e.name).join(', ')}</p>
+                ) : null}
+                {it.removed?.length ? (
+                  <p className="pl-2 font-bold underline">SANS : {it.removed.join(', ')}</p>
+                ) : null}
+                {it.cooking && it.cooking !== 'Normale' ? (
+                  <p className="pl-2">↳ {it.cooking}</p>
+                ) : null}
+              </div>
+            ))}
+          </div>
           {printingOrder.notes && (
-            <>
-              <p>--------------------------------</p>
-              <p className="font-bold">NOTE: {printingOrder.notes}</p>
-            </>
+            <div className="my-2 border-y border-dashed border-black py-1.5 font-bold">
+              NOTE : {printingOrder.notes}
+            </div>
           )}
-          <p>--------------------------------</p>
-          <p className="text-sm font-bold">
+          <p className="mt-2 border-t-2 border-black pt-1.5 text-sm font-bold">
             TOTAL : {printingOrder.total.toFixed(2).replace('.', ',')} € (
             {printingOrder.payment_status === 'paid' ? 'PAYÉ CB' : 'À ENCAISSER'})
           </p>
@@ -124,17 +255,17 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
 
       {/* KDS Screen UI */}
       <div className="print:hidden">
-        <header className="flex items-center justify-between border-b border-white/10 bg-[#1a1412] px-5 py-3.5">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#1a1412] px-5 py-3.5">
           <div className="flex items-center gap-4">
             <Link
               href="/admin"
               className="inline-flex min-h-[42px] items-center gap-2 rounded-full border border-white/15 px-4 text-xs font-semibold hover:bg-white/10"
             >
-              <ArrowLeft className="h-4 w-4" /> Retour Admin
+              <ArrowLeft className="h-4 w-4" /> Admin
             </Link>
             <div>
               <h1 className="font-editorial text-2xl font-bold leading-none text-[#faf6f0]">
-                Écran Cuisine (KDS) · Molino Pizza
+                Écran Cuisine · Molino Pizza
               </h1>
               <p className="mt-0.5 text-xs text-[#b8a99c]">
                 {orders.length} commande{orders.length > 1 ? 's' : ''} active{orders.length > 1 ? 's' : ''} ·
@@ -143,22 +274,123 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-semibold hover:bg-white/20"
-          >
-            <RefreshCw className="h-4 w-4" /> Actualiser
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-full border border-white/15 bg-black/40 p-1">
+              <button
+                type="button"
+                onClick={() => setView('orders')}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold ${
+                  view === 'orders' ? 'bg-[#b93824] text-white' : 'text-[#c7b9ac] hover:text-white'
+                }`}
+              >
+                <Flame className="h-3.5 w-3.5" /> Commandes ({orders.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setView('recipes')}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold ${
+                  view === 'recipes' ? 'bg-[#b93824] text-white' : 'text-[#c7b9ac] hover:text-white'
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5" /> Fiches Recettes
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-semibold hover:bg-white/20"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </button>
+          </div>
         </header>
 
         <main className="p-5">
-          {orders.length === 0 ? (
+          {view === 'recipes' ? (
+            <div className="mx-auto max-w-6xl space-y-5">
+              <div className="relative max-w-md">
+                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#b8a99c]" />
+                <input
+                  type="text"
+                  placeholder="Rechercher une pizza ou un ingrédient…"
+                  value={recipeQuery}
+                  onChange={(e) => setRecipeQuery(e.target.value)}
+                  className="min-h-[46px] w-full rounded-full border border-white/15 bg-[#1c1613] pr-4 pl-10 text-sm text-white outline-none focus:border-[#e5a862]"
+                />
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {filteredRecipes.map((rec) => (
+                  <article
+                    key={rec.name}
+                    className="rounded-2xl border border-white/15 bg-[#1c1613] p-5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h2 className="font-editorial text-2xl font-bold text-white">{rec.name}</h2>
+                      <span
+                        className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                          rec.base === 'Tomate San Marzano'
+                            ? 'bg-[#b93824]/30 text-[#ff9b87]'
+                            : 'bg-amber-500/20 text-amber-200'
+                        }`}
+                      >
+                        {rec.base}
+                      </span>
+                    </div>
+
+                    <div className="mt-4 space-y-3 text-sm">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                          Avant four (cuisson)
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {rec.beforeOven.map((ing) => (
+                            <span
+                              key={ing}
+                              className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-medium text-white"
+                            >
+                              {ing}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      {rec.afterOven.length > 0 && (
+                        <div>
+                          <p className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                            <Sparkles className="h-3 w-3" /> Après four (finition fraîche)
+                          </p>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {rec.afterOven.map((ing) => (
+                              <span
+                                key={ing}
+                                className="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-200"
+                              >
+                                {ing}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {rec.ovenNote && (
+                        <p className="rounded-lg bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200">
+                          ⚠ {rec.ovenNote}
+                        </p>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          ) : orders.length === 0 ? (
             <div className="flex min-h-[65dvh] flex-col items-center justify-center rounded-3xl border border-white/10 bg-[#1a1412] text-center">
               <CheckCircle2 className="h-14 w-14 text-emerald-400" />
               <p className="font-editorial mt-4 text-3xl font-semibold">Cuisine à jour !</p>
               <p className="mt-2 text-sm text-[#b8a99c]">
-                Aucune commande en attente. Cet écran sonnera automatiquement dès la prochaine commande.
+                Aucune commande en attente. Utilisez « Fiches Recettes » en haut pour consulter les
+                recettes.
               </p>
             </div>
           ) : (
@@ -215,28 +447,38 @@ export function KdsBoard({ initialOrders }: { initialOrders: Order[] }) {
                       </div>
 
                       <ul className="mt-4 space-y-2.5 rounded-xl bg-black/35 p-3.5">
-                        {order.items.map((it, idx) => (
-                          <li key={idx} className="border-b border-white/10 pb-2 last:border-0 last:pb-0">
-                            <p className="text-lg font-bold text-white">
-                              <span className="text-[#e5a862]">{it.quantity}×</span> {it.name}
-                            </p>
-                            {it.extras && it.extras.length > 0 && (
-                              <p className="mt-0.5 text-sm font-semibold text-emerald-400">
-                                + {it.extras.map((e) => e.name).join(', ')}
+                        {order.items.map((it, idx) => {
+                          const matchedRecipe = PIZZAIOLO_RECIPES.find(
+                            (r) => r.name.toLowerCase() === it.name.toLowerCase()
+                          );
+                          return (
+                            <li key={idx} className="border-b border-white/10 pb-2 last:border-0 last:pb-0">
+                              <p className="text-lg font-bold text-white">
+                                <span className="text-[#e5a862]">{it.quantity}×</span> {it.name}
                               </p>
-                            )}
-                            {it.removed && it.removed.length > 0 && (
-                              <p className="mt-0.5 text-sm font-bold text-rose-400">
-                                SANS : {it.removed.join(', ')}
-                              </p>
-                            )}
-                            {it.cooking && it.cooking !== 'Normale' && (
-                              <p className="mt-0.5 text-sm font-semibold text-amber-300">
-                                {it.cooking}
-                              </p>
-                            )}
-                          </li>
-                        ))}
+                              {matchedRecipe && matchedRecipe.afterOven.length > 0 && (
+                                <p className="mt-0.5 text-xs text-emerald-300/90">
+                                  Après four : {matchedRecipe.afterOven.join(', ')}
+                                </p>
+                              )}
+                              {it.extras && it.extras.length > 0 && (
+                                <p className="mt-0.5 text-sm font-semibold text-emerald-400">
+                                  + {it.extras.map((e) => e.name).join(', ')}
+                                </p>
+                              )}
+                              {it.removed && it.removed.length > 0 && (
+                                <p className="mt-0.5 text-sm font-bold text-rose-400">
+                                  SANS : {it.removed.join(', ')}
+                                </p>
+                              )}
+                              {it.cooking && it.cooking !== 'Normale' && (
+                                <p className="mt-0.5 text-sm font-semibold text-amber-300">
+                                  ↳ {it.cooking}
+                                </p>
+                              )}
+                            </li>
+                          );
+                        })}
                       </ul>
 
                       {order.notes && (

@@ -114,4 +114,5 @@ export interface StoreSettings {
   hours_summary: string;
   ntfy_topic: string;
   whatsapp_phone: string;
+  telegram_admin_chat_id?: string;
 }

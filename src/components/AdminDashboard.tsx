@@ -1117,13 +1117,13 @@ export function AdminDashboard({
                   <QrCode className="h-5 w-5 text-[#b93824]" />
                   <h2 className="font-editorial text-2xl font-semibold">QR Code Boîtes à Pizza</h2>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#1a1412] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#b93824]"
+                <Link
+                  href="/admin/qr-flyer"
+                  target="_blank"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#1a1412] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#b93824]"
                 >
-                  <Printer className="h-3.5 w-3.5" /> Imprimer
-                </button>
+                  <Printer className="h-3.5 w-3.5" /> Planche A4 (×4)
+                </Link>
               </div>
               <p className="mt-2 text-xs text-[#665850]">
                 À coller sur les boîtes Uber Eats / Deliveroo pour convertir les clients en
