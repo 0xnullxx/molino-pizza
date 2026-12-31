@@ -3,61 +3,104 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Flame, Sparkles, CheckCircle2, ChefHat } from 'lucide-react';
 import type { OrderStatus, OrderType } from '@/lib/types';
+import type { Lang } from '@/lib/i18n';
 
 interface PizzaOrderAnimationProps {
   status: OrderStatus;
   orderType: OrderType;
+  lang?: Lang;
 }
 
-const STAGE_CONFIG: Record<
-  Exclude<OrderStatus, 'cancelled'>,
-  {
-    image: string;
-    alt: string;
-    eyebrow: string;
-    badge: string;
-    title: string;
-    subtitle: string;
-    accentColor: string;
-  }
-> = {
-  pending: {
-    image: '/images/track-prep.jpg',
-    alt: 'Pizzaiolo façonnant la pâte fraîche et garnissant la pizza',
-    eyebrow: 'Étape 1 · En préparation',
-    badge: 'Pâte maturée 48h',
-    title: 'Votre pizza prend forme',
-    subtitle:
-      'Le pizzaiolo étire votre pâte à la main, nappe la sauce San Marzano et dispose les ingrédients frais.',
-    accentColor: '#e5a862',
+type StageInfo = {
+  image: string;
+  alt: string;
+  eyebrow: string;
+  badge: string;
+  title: string;
+  subtitle: string;
+  accentColor: string;
+};
+
+const STAGE_CONFIG: Record<Lang, Record<Exclude<OrderStatus, 'cancelled'>, StageInfo>> = {
+  fr: {
+    pending: {
+      image: '/images/track-prep.jpg',
+      alt: 'Pizzaiolo façonnant la pâte fraîche et garnissant la pizza',
+      eyebrow: 'Étape 1 · En préparation',
+      badge: 'Pâte maturée 48h',
+      title: 'Votre pizza prend forme',
+      subtitle:
+        'Le pizzaiolo étire votre pâte à la main, nappe la sauce San Marzano et dispose les ingrédients frais.',
+      accentColor: '#e5a862',
+    },
+    preparing: {
+      image: '/images/track-oven.jpg',
+      alt: 'Pizza cuisant dans un four italien en briques à 450 degrés',
+      eyebrow: 'Étape 2 · Cuisson haute température',
+      badge: 'Four · 450°C',
+      title: 'Votre pizza est au four !',
+      subtitle:
+        'La croûte dore et alvéole, la mozzarella fior di latte fond doucement… encore quelques instants !',
+      accentColor: '#ff7a33',
+    },
+    ready: {
+      image: '/images/track-ready.jpg',
+      alt: 'Pizza chaude et fumante prête dans sa boîte artisanale',
+      eyebrow: 'Étape 3 · Sortie du four',
+      badge: 'Chaude & Prête',
+      title: 'Votre commande est prête !',
+      subtitle: 'Bien chaude et parfumée dans sa boîte Molino Pizza.',
+      accentColor: '#66b574',
+    },
+    completed: {
+      image: '/images/track-served.jpg',
+      alt: 'Pizza italienne tranchée et servie à table',
+      eyebrow: 'Étape 4 · Buon Appetito',
+      badge: 'Servie',
+      title: 'Bon appétit !',
+      subtitle: 'Merci pour votre confiance chez Molino Pizza. À très vite Rue Sauffroy !',
+      accentColor: '#e5a862',
+    },
   },
-  preparing: {
-    image: '/images/track-oven.jpg',
-    alt: 'Pizza cuisant dans un four italien en briques à 450 degrés',
-    eyebrow: 'Étape 2 · Cuisson haute température',
-    badge: 'Four · 450°C',
-    title: 'Votre pizza est au four !',
-    subtitle:
-      'La croûte dore et alvéole, la mozzarella fior di latte fond doucement… encore quelques instants !',
-    accentColor: '#ff7a33',
-  },
-  ready: {
-    image: '/images/track-ready.jpg',
-    alt: 'Pizza chaude et fumante prête dans sa boîte artisanale',
-    eyebrow: 'Étape 3 · Sortie du four',
-    badge: 'Chaude & Prête',
-    title: 'Votre commande est prête !',
-    subtitle: 'Bien chaude et parfumée dans sa boîte Molino Pizza.',
-    accentColor: '#66b574',
-  },
-  completed: {
-    image: '/images/track-served.jpg',
-    alt: 'Pizza italienne tranchée et servie à table',
-    eyebrow: 'Étape 4 · Buon Appetito',
-    badge: 'Servie',
-    title: 'Bon appétit !',
-    subtitle: 'Merci pour votre confiance chez Molino Pizza. À très vite Rue Sauffroy !',
-    accentColor: '#e5a862',
+  en: {
+    pending: {
+      image: '/images/track-prep.jpg',
+      alt: 'Pizzaiolo hand-stretching fresh dough and topping the pizza',
+      eyebrow: 'Step 1 · Preparation',
+      badge: '48h Matured Dough',
+      title: 'Your pizza is taking shape',
+      subtitle:
+        'Our pizzaiolo is hand-stretching your dough, ladling San Marzano tomato sauce and arranging fresh toppings.',
+      accentColor: '#e5a862',
+    },
+    preparing: {
+      image: '/images/track-oven.jpg',
+      alt: 'Pizza baking in an Italian brick oven at 450 degrees',
+      eyebrow: 'Step 2 · High-Heat Baking',
+      badge: 'Oven · 450°C',
+      title: 'Your pizza is in the oven!',
+      subtitle:
+        'The crust is blistering and turning golden while the fior di latte melts gently… just a few moments!',
+      accentColor: '#ff7a33',
+    },
+    ready: {
+      image: '/images/track-ready.jpg',
+      alt: 'Piping hot pizza ready in its artisan box',
+      eyebrow: 'Step 3 · Out of the Oven',
+      badge: 'Hot & Ready',
+      title: 'Your order is ready!',
+      subtitle: 'Piping hot and fragrant in its Molino Pizza box.',
+      accentColor: '#66b574',
+    },
+    completed: {
+      image: '/images/track-served.jpg',
+      alt: 'Italian pizza sliced and served at the table',
+      eyebrow: 'Step 4 · Buon Appetito',
+      badge: 'Served',
+      title: 'Enjoy your meal!',
+      subtitle: 'Thank you for choosing Molino Pizza. See you soon on Rue Sauffroy!',
+      accentColor: '#e5a862',
+    },
   },
 };
 
@@ -73,7 +116,11 @@ interface Particle {
   hue: number;
 }
 
-export function PizzaOrderAnimation({ status, orderType }: PizzaOrderAnimationProps) {
+export function PizzaOrderAnimation({
+  status,
+  orderType,
+  lang = 'fr',
+}: PizzaOrderAnimationProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
@@ -259,24 +306,30 @@ export function PizzaOrderAnimation({ status, orderType }: PizzaOrderAnimationPr
     return (
       <div className="bg-[#1a1412] px-6 py-10 text-center text-[#faf6f0]">
         <p className="text-xs font-bold uppercase tracking-[0.2em] text-rose-400">
-          Commande annulée
+          {lang === 'en' ? 'Order cancelled' : 'Commande annulée'}
         </p>
         <h2 className="font-editorial mt-2 text-3xl font-semibold">
-          Cette commande a été annulée
+          {lang === 'en' ? 'This order has been cancelled' : 'Cette commande a été annulée'}
         </h2>
         <p className="mt-2 text-xs text-[#c7b9ac]">
-          Appelez-nous au 09 53 64 87 54 pour toute question.
+          {lang === 'en'
+            ? 'Please call us at 09 53 64 87 54 for any questions.'
+            : 'Appelez-nous au 09 53 64 87 54 pour toute question.'}
         </p>
       </div>
     );
   }
 
-  const cfg = STAGE_CONFIG[status];
+  const cfg = STAGE_CONFIG[lang][status];
   const subtitle =
     status === 'ready'
       ? orderType === 'delivery'
-        ? 'Bien chaude et fumante — prête pour la livraison vers chez vous !'
-        : 'Bien chaude et fumante — elle vous attend au comptoir au 5 Rue Sauffroy !'
+        ? lang === 'en'
+          ? 'Piping hot and fragrant — ready for delivery to your door!'
+          : 'Bien chaude et fumante — prête pour la livraison vers chez vous !'
+        : lang === 'en'
+          ? 'Piping hot and fragrant — waiting for you at the counter at 5 Rue Sauffroy!'
+          : 'Bien chaude et fumante — elle vous attend au comptoir au 5 Rue Sauffroy !'
       : cfg.subtitle;
 
   return (

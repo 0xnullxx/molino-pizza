@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { CustomerAccount, LoyaltyAccount, Order } from '@/lib/types';
 import { MolinoLogo } from './MolinoLogo';
+import { formatCurrency, translateMenuName, useLang } from '@/lib/i18n';
 
 interface CustomerAccountClientProps {
   initialCustomer: CustomerAccount | null;
@@ -23,15 +24,96 @@ interface CustomerAccountClientProps {
   initialOrders: Order[];
 }
 
-function formatPrice(v: number) {
-  return v.toFixed(2).replace('.', ',') + ' €';
-}
+const COPY = {
+  fr: {
+    back: 'Retour à Molino Pizza',
+    logout: 'Déconnexion',
+    title: 'Club Fidélité Molino',
+    subtitle: '10ᵉ pizza offerte · Suivi & commandes pré-remplies',
+    tabRegister: 'Créer un compte',
+    tabLogin: 'Se connecter',
+    nameLabel: 'Nom complet *',
+    namePh: 'Ex. Marie Laurent',
+    phoneLabel: 'Téléphone * (lie automatiquement vos points fidélité)',
+    emailLabel: 'Email *',
+    emailPh: 'vous@exemple.fr',
+    passLabel: 'Mot de passe * (6 caractères min.)',
+    addrLabel: 'Adresse de livraison favorite (optionnel)',
+    addrPh: 'Ex. 18 Rue Lemercier, 75017 Paris',
+    loading: 'Chargement…',
+    submitRegister: 'Activer ma carte fidélité gratuite',
+    submitLogin: 'Me connecter',
+    errLogin: 'Erreur de connexion',
+    errNet: 'Erreur réseau.',
+    cardEyebrow: 'Carte Fidélité Digitale',
+    hello: (name: string) => `Bonjour ${name} !`,
+    totalPizzas: 'Total pizzas cumulées',
+    remaining: (n: number) => `Plus que ${n} pizza(s) avant votre pizza offerte !`,
+    rewardsAvail: (n: number) => `${n} pizza(s) offerte(s) disponible(s) !`,
+    prefilled: 'Coordonnées pré-remplies',
+    orderBtn: 'Commander une pizza',
+    tgTitle: 'Suivi automatique Telegram',
+    tgOnDesc:
+      'Activé ! Vous recevez automatiquement tous vos tickets et alertes cuisson sur Telegram.',
+    tgOffDesc:
+      'Activez une seule fois pour recevoir automatiquement tous vos futurs tickets & suivis sur Telegram.',
+    tgConnected: 'Telegram connecté automatiquement',
+    tgConnectBtn: 'Activer une seule fois sur Telegram',
+    ordersTitle: (n: number) => `Mes commandes (${n})`,
+    noOrders: 'Vous n’avez pas encore passé de commande avec ce compte.',
+    reorder: 'Recommander',
+    receipt: 'Reçu',
+  },
+  en: {
+    back: 'Back to Molino Pizza',
+    logout: 'Sign out',
+    title: 'Molino Loyalty Club',
+    subtitle: '10th pizza free · Live tracking & pre-filled checkout',
+    tabRegister: 'Create account',
+    tabLogin: 'Sign in',
+    nameLabel: 'Full name *',
+    namePh: 'e.g. Marie Laurent',
+    phoneLabel: 'Phone * (automatically links your loyalty stamps)',
+    emailLabel: 'Email *',
+    emailPh: 'you@example.com',
+    passLabel: 'Password * (min. 6 characters)',
+    addrLabel: 'Favorite delivery address (optional)',
+    addrPh: 'e.g. 18 Rue Lemercier, 75017 Paris',
+    loading: 'Loading…',
+    submitRegister: 'Activate my free loyalty card',
+    submitLogin: 'Sign in',
+    errLogin: 'Sign-in error',
+    errNet: 'Network error.',
+    cardEyebrow: 'Digital Loyalty Card',
+    hello: (name: string) => `Hello ${name}!`,
+    totalPizzas: 'Total pizzas collected',
+    remaining: (n: number) => `Only ${n} more pizza(s) until your free pizza!`,
+    rewardsAvail: (n: number) => `${n} free pizza reward(s) available!`,
+    prefilled: 'Pre-filled details',
+    orderBtn: 'Order a pizza',
+    tgTitle: 'Automatic Telegram Tracking',
+    tgOnDesc:
+      'Active! You automatically receive all your receipts and baking updates on Telegram.',
+    tgOffDesc:
+      'Enable once to automatically receive all future receipts and live baking alerts on Telegram.',
+    tgConnected: 'Telegram linked automatically',
+    tgConnectBtn: 'Link once on Telegram',
+    ordersTitle: (n: number) => `My orders (${n})`,
+    noOrders: 'You have not placed an order with this account yet.',
+    reorder: 'Reorder',
+    receipt: 'Receipt',
+  },
+} as const;
 
 export function CustomerAccountClient({
   initialCustomer,
   initialLoyalty,
   initialOrders,
 }: CustomerAccountClientProps) {
+  const [lang, setLang] = useLang();
+  const t = COPY[lang];
+  const formatPrice = (v: number) => formatCurrency(v, lang);
+
   const [customer, setCustomer] = useState<CustomerAccount | null>(initialCustomer);
   const [loyalty, setLoyalty] = useState<LoyaltyAccount | null>(initialLoyalty);
   const [orders, setOrders] = useState<Order[]>(initialOrders);
@@ -59,14 +141,14 @@ export function CustomerAccountClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || 'Erreur de connexion');
+        setError(data.error || t.errLogin);
       } else {
         setCustomer(data.customer);
         setLoyalty(data.loyalty || null);
         setOrders(data.orders || []);
       }
     } catch {
-      setError('Erreur réseau.');
+      setError(t.errNet);
     } finally {
       setLoading(false);
     }
@@ -98,22 +180,31 @@ export function CustomerAccountClient({
   return (
     <div className="min-h-dvh bg-[#fbf9f6] px-4 py-8 text-[#171412] sm:py-12">
       <div className="mx-auto max-w-3xl">
-        <div className="mb-6 flex items-center justify-between">
+        <div className="mb-6 flex items-center justify-between gap-3">
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#665e57] hover:text-[#141210]"
           >
-            <ArrowLeft className="h-4 w-4" /> Retour à Molino Pizza
+            <ArrowLeft className="h-4 w-4" /> {t.back}
           </Link>
-          {customer && (
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => void handleLogout()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#e3dcd2] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#5a514a] hover:border-[#9a743b] hover:text-[#9a743b]"
+              onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')}
+              className="min-h-[34px] cursor-pointer border border-[#e3dcd2] bg-white px-2.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#5a514a] hover:border-[#141210] hover:text-[#141210]"
             >
-              <LogOut className="h-3.5 w-3.5" /> Déconnexion
+              {lang === 'fr' ? 'EN' : 'FR'}
             </button>
-          )}
+            {customer && (
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="inline-flex cursor-pointer items-center gap-1.5 border border-[#e3dcd2] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#5a514a] hover:border-[#9a743b] hover:text-[#9a743b]"
+              >
+                <LogOut className="h-3.5 w-3.5" /> {t.logout}
+              </button>
+            )}
+          </div>
         </div>
 
         {!customer ? (
@@ -122,26 +213,24 @@ export function CustomerAccountClient({
               <MolinoLogo size={46} />
               <div>
                 <h1 className="font-editorial text-3xl font-bold leading-none text-[#141210]">
-                  Club Fidélité Molino
+                  {t.title}
                 </h1>
-                <p className="mt-1 text-xs text-[#665e57]">
-                  10ᵉ pizza offerte · Suivi & commandes pré-remplies
-                </p>
+                <p className="mt-1 text-xs text-[#665e57]">{t.subtitle}</p>
               </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-2 gap-1.5 rounded-full bg-[#f3efe8] p-1">
+            <div className="mt-6 grid grid-cols-2 gap-1.5 bg-[#f3efe8] p-1">
               <button
                 type="button"
                 onClick={() => {
                   setMode('register');
                   setError('');
                 }}
-                className={`min-h-[40px] cursor-pointer rounded-full text-xs font-bold transition-colors ${
+                className={`min-h-[40px] cursor-pointer text-xs font-bold uppercase tracking-[0.12em] transition-colors ${
                   mode === 'register' ? 'bg-[#141210] text-white' : 'text-[#5a514a]'
                 }`}
               >
-                Créer un compte
+                {t.tabRegister}
               </button>
               <button
                 type="button"
@@ -149,11 +238,11 @@ export function CustomerAccountClient({
                   setMode('login');
                   setError('');
                 }}
-                className={`min-h-[40px] cursor-pointer rounded-full text-xs font-bold transition-colors ${
+                className={`min-h-[40px] cursor-pointer text-xs font-bold uppercase tracking-[0.12em] transition-colors ${
                   mode === 'login' ? 'bg-[#141210] text-white' : 'text-[#5a514a]'
                 }`}
               >
-                Se connecter
+                {t.tabLogin}
               </button>
             </div>
 
@@ -162,12 +251,12 @@ export function CustomerAccountClient({
                 <>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#5a514a]">
-                      Nom complet *
+                      {t.nameLabel}
                     </label>
                     <input
                       type="text"
                       required
-                      placeholder="Ex. Marie Laurent"
+                      placeholder={t.namePh}
                       value={form.name}
                       onChange={(e) => setForm({ ...form, name: e.target.value })}
                       className="min-h-[44px] w-full rounded-none border border-[#e3dcd2] px-3.5 text-sm outline-none focus:border-[#9a743b]"
@@ -175,7 +264,7 @@ export function CustomerAccountClient({
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#5a514a]">
-                      Téléphone * (lie automatiquement vos points fidélité)
+                      {t.phoneLabel}
                     </label>
                     <input
                       type="tel"
@@ -190,11 +279,13 @@ export function CustomerAccountClient({
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#5a514a]">Email *</label>
+                <label className="mb-1 block text-xs font-semibold text-[#5a514a]">
+                  {t.emailLabel}
+                </label>
                 <input
                   type="email"
                   required
-                  placeholder="vous@exemple.fr"
+                  placeholder={t.emailPh}
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   className="min-h-[44px] w-full rounded-none border border-[#e3dcd2] px-3.5 text-sm outline-none focus:border-[#9a743b]"
@@ -203,7 +294,7 @@ export function CustomerAccountClient({
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#5a514a]">
-                  Mot de passe * (6 caractères min.)
+                  {t.passLabel}
                 </label>
                 <input
                   type="password"
@@ -219,11 +310,11 @@ export function CustomerAccountClient({
               {mode === 'register' && (
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#5a514a]">
-                    Adresse de livraison favorite (optionnel)
+                    {t.addrLabel}
                   </label>
                   <input
                     type="text"
-                    placeholder="Ex. 18 Rue Lemercier, 75017 Paris"
+                    placeholder={t.addrPh}
                     value={form.default_address}
                     onChange={(e) => setForm({ ...form, default_address: e.target.value })}
                     className="min-h-[44px] w-full rounded-none border border-[#e3dcd2] px-3.5 text-sm outline-none focus:border-[#9a743b]"
@@ -240,13 +331,9 @@ export function CustomerAccountClient({
               <button
                 type="submit"
                 disabled={loading}
-                className="min-h-[48px] w-full cursor-pointer rounded-full bg-[#9a743b] px-6 py-3 text-sm font-semibold text-white hover:bg-[#7d5c2b] disabled:opacity-50"
+                className="min-h-[48px] w-full cursor-pointer bg-[#141210] px-6 py-3 text-xs font-semibold uppercase tracking-[0.16em] text-white hover:bg-[#9a743b] disabled:opacity-50"
               >
-                {loading
-                  ? 'Chargement…'
-                  : mode === 'register'
-                    ? 'Activer ma carte fidélité gratuite'
-                    : 'Me connecter'}
+                {loading ? t.loading : mode === 'register' ? t.submitRegister : t.submitLogin}
               </button>
             </form>
           </div>
@@ -259,15 +346,15 @@ export function CustomerAccountClient({
                   <MolinoLogo size={48} />
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#c9ab78]">
-                      Carte Fidélité Digitale
+                      {t.cardEyebrow}
                     </p>
                     <h1 className="font-editorial text-3xl font-semibold">
-                      Bonjour {customer.name} !
+                      {t.hello(customer.name)}
                     </h1>
                   </div>
                 </div>
                 <div className="rounded-none border border-white/15 bg-white/5 px-4 py-2 text-right">
-                  <p className="text-[11px] text-[#a79c91]">Total pizzas cumulées</p>
+                  <p className="text-[11px] text-[#a79c91]">{t.totalPizzas}</p>
                   <p className="text-2xl font-bold tabular-nums text-[#c9ab78]">{totalPizzas}</p>
                 </div>
               </div>
@@ -303,11 +390,11 @@ export function CustomerAccountClient({
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4 text-xs text-[#d7cbc0]">
                 <span className="inline-flex items-center gap-1.5">
                   <Flame className="h-4 w-4 text-[#c9ab78]" />
-                  Plus que <strong>{10 - currentStamps} pizza(s)</strong> avant votre pizza offerte !
+                  {t.remaining(10 - currentStamps)}
                 </span>
                 {rewards > 0 && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 font-bold text-emerald-300">
-                    <Sparkles className="h-3.5 w-3.5" /> {rewards} pizza(s) offerte(s) disponible(s) !
+                  <span className="inline-flex items-center gap-1.5 bg-emerald-500/20 px-3 py-1 font-bold text-emerald-300">
+                    <Sparkles className="h-3.5 w-3.5" /> {t.rewardsAvail(rewards)}
                   </span>
                 )}
               </div>
@@ -317,45 +404,45 @@ export function CustomerAccountClient({
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col justify-between gap-4 rounded-none border border-[#e7e1d8] bg-white p-5">
                 <div className="flex items-center gap-3 text-sm">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#fbf9f6] text-[#9a743b]">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center bg-[#fbf9f6] text-[#9a743b]">
                     <User className="h-5 w-5" />
                   </div>
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-[#141210]">{customer.email}</p>
-                    <p className="text-xs text-[#665e57]">{customer.phone} · Coordonnées pré-remplies</p>
+                    <p className="text-xs text-[#665e57]">
+                      {customer.phone} · {t.prefilled}
+                    </p>
                   </div>
                 </div>
                 <Link
                   href="/#carte"
-                  className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full bg-[#9a743b] px-5 text-xs font-semibold text-white hover:bg-[#7d5c2b]"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-2 bg-[#141210] px-5 text-xs font-semibold uppercase tracking-[0.14em] text-white hover:bg-[#9a743b]"
                 >
-                  <Award className="h-4 w-4" /> Commander une pizza
+                  <Award className="h-4 w-4" /> {t.orderBtn}
                 </Link>
               </div>
 
               <div className="flex flex-col justify-between gap-4 rounded-none border border-[#e7e1d8] bg-white p-5">
                 <div>
                   <p className="flex items-center gap-2 text-sm font-bold text-[#141210]">
-                    <Send className="h-4 w-4 text-sky-600" /> Suivi automatique Telegram
+                    <Send className="h-4 w-4 text-sky-600" /> {t.tgTitle}
                   </p>
                   <p className="mt-1 text-xs text-[#665e57]">
-                    {customer.telegram_chat_id
-                      ? 'Activé ! Vous recevez automatiquement tous vos tickets et alertes cuisson sur Telegram.'
-                      : 'Activez une seule fois pour recevoir automatiquement tous vos futurs tickets & suivis sur Telegram.'}
+                    {customer.telegram_chat_id ? t.tgOnDesc : t.tgOffDesc}
                   </p>
                 </div>
                 {customer.telegram_chat_id ? (
-                  <span className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full bg-emerald-100 px-4 text-xs font-bold text-emerald-900">
-                    <Check className="h-4 w-4" /> Telegram connecté automatiquement
+                  <span className="inline-flex min-h-[42px] items-center justify-center gap-1.5 bg-emerald-100 px-4 text-xs font-bold text-emerald-900">
+                    <Check className="h-4 w-4" /> {t.tgConnected}
                   </span>
                 ) : (
                   <a
                     href={`https://t.me/MolinoPizzaBOT?start=CUST-${customer.id}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full bg-sky-600 px-5 text-xs font-semibold text-white hover:bg-sky-700"
+                    className="inline-flex min-h-[42px] items-center justify-center gap-2 bg-sky-600 px-5 text-xs font-semibold uppercase tracking-[0.12em] text-white hover:bg-sky-700"
                   >
-                    <Send className="h-4 w-4" /> Activer une seule fois sur Telegram
+                    <Send className="h-4 w-4" /> {t.tgConnectBtn}
                   </a>
                 )}
               </div>
@@ -364,12 +451,10 @@ export function CustomerAccountClient({
             {/* Order History */}
             <div className="rounded-none border border-[#e7e1d8] bg-white p-6">
               <h2 className="font-editorial text-2xl font-semibold text-[#141210]">
-                Mes commandes ({orders.length})
+                {t.ordersTitle(orders.length)}
               </h2>
               {orders.length === 0 ? (
-                <p className="mt-3 text-sm text-[#665e57]">
-                  Vous n’avez pas encore passé de commande avec ce compte.
-                </p>
+                <p className="mt-3 text-sm text-[#665e57]">{t.noOrders}</p>
               ) : (
                 <div className="mt-4 divide-y divide-[#f0ebe3]">
                   {orders.map((ord) => (
@@ -385,7 +470,9 @@ export function CustomerAccountClient({
                           </span>
                         </p>
                         <p className="mt-0.5 text-xs text-[#5a514a]">
-                          {ord.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
+                          {ord.items
+                            .map((i) => `${i.quantity}× ${translateMenuName(i.name, lang)}`)
+                            .join(', ')}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2.5">
@@ -397,13 +484,13 @@ export function CustomerAccountClient({
                           onClick={() => handleReorder(ord)}
                           className="inline-flex cursor-pointer items-center gap-1.5 bg-[#141210] px-3.5 py-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-white hover:bg-[#9a743b]"
                         >
-                          Recommander
+                          {t.reorder}
                         </button>
                         <Link
                           href={`/suivi/${ord.order_code}`}
                           className="inline-flex items-center gap-1.5 border border-[#e3dcd2] px-3.5 py-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[#141210] hover:border-[#141210]"
                         >
-                          <Receipt className="h-3.5 w-3.5" /> Reçu
+                          <Receipt className="h-3.5 w-3.5" /> {t.receipt}
                         </Link>
                       </div>
                     </div>
