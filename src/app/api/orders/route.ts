@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createOrder, getSettings, listOrders } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/auth';
+import { sendNtfyNotification } from '@/lib/notify';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,6 +53,19 @@ export async function POST(request: Request) {
       items: body.items,
       notes: body.notes ? String(body.notes) : '',
     });
+
+    if (settings.ntfy_topic) {
+      const summary = order.items.map((i) => `${i.quantity}x ${i.name}`).join(', ');
+      void sendNtfyNotification({
+        topic: settings.ntfy_topic,
+        title: `Nouvelle commande ${order.order_code} (${order.total.toFixed(2)} €)`,
+        message: `${order.customer_name} (${order.customer_phone}) · ${
+          order.order_type === 'delivery' ? 'Livraison' : 'À emporter'
+        } ${order.requested_time}\n${summary}`,
+        priority: 'urgent',
+        tags: 'pizza,bell',
+      });
+    }
 
     return NextResponse.json({ order }, { status: 201 });
   } catch (err) {

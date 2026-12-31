@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   ShoppingBag,
   Phone,
@@ -23,13 +24,38 @@ import {
   Truck,
   Store,
   Menu as MenuIcon,
+  SlidersHorizontal,
+  Box,
+  Image as ImageIcon,
+  MessageCircle,
+  Receipt,
 } from 'lucide-react';
-import type { MenuCategory, MenuItem, Order, Reservation, StoreSettings } from '@/lib/types';
+import type { MenuCategory, MenuItem, Order, Reservation, StoreSettings, Topping } from '@/lib/types';
 import { TiltCard3D } from './TiltCard3D';
+import { MolinoLogo } from './MolinoLogo';
+
+const Pizza3DScene = dynamic(() => import('./Pizza3DScene').then((m) => m.Pizza3DScene), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-full w-full items-center justify-center text-xs text-[#d7cbc0]">
+      Chargement de la pizza 3D…
+    </div>
+  ),
+});
 
 interface StorefrontClientProps {
   initialMenu: MenuItem[];
+  toppings: Topping[];
   settings: StoreSettings;
+}
+
+interface CartLine {
+  key: string;
+  item: MenuItem;
+  quantity: number;
+  extras: Topping[];
+  removed: string[];
+  cooking: string;
 }
 
 const CATEGORY_LABELS: Record<'all' | MenuCategory, string> = {
@@ -39,6 +65,8 @@ const CATEGORY_LABELS: Record<'all' | MenuCategory, string> = {
   desserts: 'Desserts Maison',
   boissons: 'Boissons',
 };
+
+const COOKING_OPTIONS = ['Normale', 'Bien cuite', 'Coupée en 8 parts'];
 
 const TIME_SLOTS_ORDER = [
   'Dès que possible',
@@ -78,13 +106,26 @@ function getTodayIso(): string {
   return `${y}-${m}-${d}`;
 }
 
-export function StorefrontClient({ initialMenu, settings }: StorefrontClientProps) {
+function formatWaNumber(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('0') && digits.length === 10) return `33${digits.slice(1)}`;
+  return digits;
+}
+
+export function StorefrontClient({ initialMenu, toppings, settings }: StorefrontClientProps) {
   const [selectedCategory, setSelectedCategory] = useState<'all' | MenuCategory>('all');
   const [vegOnly, setVegOnly] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [heroView, setHeroView] = useState<'3d' | 'photo'>('3d');
 
-  // Cart state
-  const [cart, setCart] = useState<Record<number, number>>({});
+  // Customization modal state
+  const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);
+  const [selectedExtraIds, setSelectedExtraIds] = useState<number[]>([]);
+  const [removedIngredients, setRemovedIngredients] = useState<string[]>([]);
+  const [cookingPref, setCookingPref] = useState<string>('Normale');
+
+  // Cart state (supports customized lines)
+  const [cartLines, setCartLines] = useState<CartLine[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [orderType, setOrderType] = useState<'pickup' | 'delivery'>('pickup');
   const [orderForm, setOrderForm] = useState({
@@ -113,8 +154,6 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
   const [resError, setResError] = useState('');
   const [confirmedRes, setConfirmedRes] = useState<Reservation | null>(null);
 
-  const menuById = useMemo(() => new Map(initialMenu.map((m) => [m.id, m])), [initialMenu]);
-
   const filteredMenu = useMemo(() => {
     return initialMenu.filter((item) => {
       if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
@@ -123,47 +162,87 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
     });
   }, [initialMenu, selectedCategory, vegOnly]);
 
-  const cartEntries = useMemo(() => {
-    return Object.entries(cart)
-      .map(([idStr, qty]) => {
-        const item = menuById.get(Number(idStr));
-        if (!item || qty <= 0) return null;
-        return { item, quantity: qty };
-      })
-      .filter((e): e is NonNullable<typeof e> => e !== null);
-  }, [cart, menuById]);
-
   const cartCount = useMemo(
-    () => cartEntries.reduce((sum, e) => sum + e.quantity, 0),
-    [cartEntries]
+    () => cartLines.reduce((sum, l) => sum + l.quantity, 0),
+    [cartLines]
   );
 
   const cartTotal = useMemo(
-    () => cartEntries.reduce((sum, e) => sum + e.item.price * e.quantity, 0),
-    [cartEntries]
+    () =>
+      cartLines.reduce((sum, l) => {
+        const extrasPrice = l.extras.reduce((s, e) => s + e.price, 0);
+        return sum + (l.item.price + extrasPrice) * l.quantity;
+      }, 0),
+    [cartLines]
   );
 
-  function addToCart(id: number) {
-    setCart((prev) => ({ ...prev, [id]: (prev[id] || 0) + 1 }));
+  function addLineToCart(
+    item: MenuItem,
+    extras: Topping[] = [],
+    removed: string[] = [],
+    cooking = 'Normale'
+  ) {
+    const extraKey = extras
+      .map((e) => e.id)
+      .sort((a, b) => a - b)
+      .join(',');
+    const remKey = [...removed].sort().join(',');
+    const key = `${item.id}|${extraKey}|${remKey}|${cooking}`;
+
+    setCartLines((prev) => {
+      const idx = prev.findIndex((l) => l.key === key);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], quantity: next[idx].quantity + 1 };
+        return next;
+      }
+      return [...prev, { key, item, quantity: 1, extras, removed, cooking }];
+    });
     setConfirmedOrder(null);
   }
 
-  function decrementCart(id: number) {
-    setCart((prev) => {
-      const nextQty = (prev[id] || 0) - 1;
-      if (nextQty <= 0) {
-        const copy = { ...prev };
-        delete copy[id];
-        return copy;
-      }
-      return { ...prev, [id]: nextQty };
-    });
+  function updateLineQty(key: string, delta: number) {
+    setCartLines((prev) =>
+      prev
+        .map((l) => (l.key === key ? { ...l, quantity: l.quantity + delta } : l))
+        .filter((l) => l.quantity > 0)
+    );
   }
+
+  function openCustomizeModal(item: MenuItem) {
+    setCustomizingItem(item);
+    setSelectedExtraIds([]);
+    setRemovedIngredients([]);
+    setCookingPref('Normale');
+  }
+
+  function confirmCustomize() {
+    if (!customizingItem) return;
+    const chosenExtras = toppings.filter((t) => selectedExtraIds.includes(t.id));
+    addLineToCart(customizingItem, chosenExtras, removedIngredients, cookingPref);
+    setCustomizingItem(null);
+  }
+
+  const customizingTotal = useMemo(() => {
+    if (!customizingItem) return 0;
+    const extrasSum = toppings
+      .filter((t) => selectedExtraIds.includes(t.id))
+      .reduce((s, t) => s + t.price, 0);
+    return customizingItem.price + extrasSum;
+  }, [customizingItem, toppings, selectedExtraIds]);
+
+  const itemQuantitiesById = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const line of cartLines) {
+      map.set(line.item.id, (map.get(line.item.id) || 0) + line.quantity);
+    }
+    return map;
+  }, [cartLines]);
 
   async function submitOrder(e: React.FormEvent) {
     e.preventDefault();
     setOrderError('');
-    if (cartEntries.length === 0) return;
+    if (cartLines.length === 0) return;
 
     setOrderLoading(true);
     try {
@@ -173,9 +252,12 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
         body: JSON.stringify({
           ...orderForm,
           order_type: orderType,
-          items: cartEntries.map((entry) => ({
-            id: entry.item.id,
-            quantity: entry.quantity,
+          items: cartLines.map((line) => ({
+            id: line.item.id,
+            quantity: line.quantity,
+            extraIds: line.extras.map((e) => e.id),
+            removed: line.removed,
+            cooking: line.cooking,
           })),
         }),
       });
@@ -184,7 +266,7 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
         setOrderError(data.error || 'Une erreur est survenue.');
       } else {
         setConfirmedOrder(data.order);
-        setCart({});
+        setCartLines([]);
         setOrderForm({
           customer_name: '',
           customer_phone: '',
@@ -233,9 +315,16 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
     }
   }
 
+  const confirmedWaUrl = confirmedOrder
+    ? `https://wa.me/${formatWaNumber(settings.whatsapp_phone || '0953648754')}?text=${encodeURIComponent(
+        `Bonjour Molino Pizza ! Je viens de passer la commande ${confirmedOrder.order_code} (${
+          confirmedOrder.order_type === 'delivery' ? 'Livraison' : 'À emporter'
+        } · ${confirmedOrder.requested_time}) pour un total de ${formatPrice(confirmedOrder.total)}.`
+      )}`
+    : '';
+
   return (
     <div className="min-h-dvh bg-[#faf6f0] text-[#221916]">
-      {/* Announcement Banner */}
       {settings.banner_message && (
         <div className="bg-[#b93824] px-4 py-2 text-center text-sm font-medium text-white">
           {settings.banner_message}
@@ -244,11 +333,12 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
 
       {/* Sticky Header */}
       <header className="sticky top-0 z-40 border-b border-[#e5d8c8]/80 bg-[#faf6f0]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
           <a href="#" className="group flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1a1412] text-[#faf6f0] transition-transform duration-200 group-hover:scale-105">
-              <Flame className="h-5 w-5 text-[#e2a354]" />
-            </div>
+            <MolinoLogo
+              size={44}
+              className="transition-transform duration-200 group-hover:scale-105"
+            />
             <div>
               <span className="font-editorial block text-2xl font-bold leading-none tracking-tight text-[#1a1412]">
                 Molino Pizza
@@ -309,7 +399,6 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
           </div>
         </div>
 
-        {/* Mobile Nav */}
         {mobileMenuOpen && (
           <div className="border-t border-[#e5d8c8] bg-[#faf6f0] px-4 py-4 md:hidden">
             <div className="flex flex-col gap-3 text-base font-medium">
@@ -325,10 +414,7 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
               <a href="#infos" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
                 Accès & Horaires
               </a>
-              <a
-                href="tel:0953648754"
-                className="mt-1 inline-flex items-center gap-2 text-[#b93824]"
-              >
+              <a href="tel:0953648754" className="mt-1 inline-flex items-center gap-2 text-[#b93824]">
                 <Phone className="h-4 w-4" /> 09 53 64 87 54
               </a>
             </div>
@@ -336,19 +422,19 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
         )}
       </header>
 
-      {/* Hero Section */}
+      {/* Hero Section with Live Interactive 3D Pizza + Editorial Photo Switch */}
       <section className="relative overflow-hidden bg-[#1a1412] text-[#faf6f0]">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-30"
+          className="pointer-events-none absolute inset-0 opacity-35"
           style={{
             background:
-              'radial-gradient(circle at 20% 20%, rgba(185,56,36,0.45), transparent 48%), radial-gradient(circle at 80% 75%, rgba(184,134,59,0.3), transparent 45%)',
+              'radial-gradient(circle at 20% 20%, rgba(185,56,36,0.48), transparent 48%), radial-gradient(circle at 80% 75%, rgba(184,134,59,0.34), transparent 45%)',
           }}
         />
 
         <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:px-6 md:grid-cols-12 md:py-20 lg:py-24">
-          <div className="md:col-span-6 lg:col-span-6">
+          <div className="md:col-span-6">
             <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-medium tracking-wide text-[#f0d8b6]">
               <Star className="h-3.5 w-3.5 fill-[#e2a354] text-[#e2a354]" />
               <span>4,8 / 5 sur Google · 5 Rue Sauffroy, Paris 17e</span>
@@ -360,9 +446,8 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
             </h1>
 
             <p className="mt-5 max-w-xl text-base leading-relaxed text-[#d7cbc0] sm:text-lg">
-              Pâte façonnée dans la tradition, mozzarella fior di latte, burrata crémeuse des
-              Pouilles et desserts maison préparés chaque soir. Sur place, à emporter ou en
-              livraison.
+              Pâte maturée 48h, mozzarella fior di latte, burrata crémeuse des Pouilles et desserts
+              maison préparés chaque soir. Personnalisez votre pizza et suivez sa cuisson en direct.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3.5">
@@ -394,31 +479,66 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
             </div>
           </div>
 
-          <div className="md:col-span-6 lg:col-span-6">
-            <TiltCard3D className="overflow-hidden rounded-3xl border border-white/15 bg-[#251d1a] shadow-2xl shadow-black/50">
-              <div className="relative aspect-[16/11] w-full overflow-hidden">
-                <img
-                  src="/images/hero-pizza.jpg"
-                  alt="Pizza artisanale Molino Pizza sortie du four, mozzarella fior di latte et basilic frais"
-                  className="h-full w-full object-cover"
-                />
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-5">
-                  <div className="flex items-end justify-between gap-4">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#e5a862]">
-                        Fait minute · Chaque soir
-                      </p>
-                      <p className="font-editorial text-2xl font-semibold text-white">
-                        Margherita & Signatures DOP
-                      </p>
-                    </div>
-                    <span className="rounded-full border border-white/20 bg-black/40 px-3 py-1 text-xs font-medium text-[#faf6f0] backdrop-blur-sm">
-                      Dès 12,90 €
-                    </span>
-                  </div>
-                </div>
+          <div className="md:col-span-6">
+            <div className="relative overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-b from-[#2a1f1b] to-[#17110f] shadow-2xl shadow-black/50">
+              {/* Toggle 3D / Photo */}
+              <div className="absolute top-3.5 left-3.5 z-20 inline-flex rounded-full border border-white/15 bg-black/55 p-1 backdrop-blur-md">
+                <button
+                  type="button"
+                  onClick={() => setHeroView('3d')}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    heroView === '3d'
+                      ? 'bg-[#b93824] text-white'
+                      : 'text-[#d7cbc0] hover:text-white'
+                  }`}
+                >
+                  <Box className="h-3.5 w-3.5" /> Vue 3D
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHeroView('photo')}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    heroView === 'photo'
+                      ? 'bg-[#b93824] text-white'
+                      : 'text-[#d7cbc0] hover:text-white'
+                  }`}
+                >
+                  <ImageIcon className="h-3.5 w-3.5" /> Photo
+                </button>
               </div>
-            </TiltCard3D>
+
+              <div className="relative aspect-[16/11] w-full overflow-hidden">
+                {heroView === '3d' ? (
+                  <Pizza3DScene />
+                ) : (
+                  <TiltCard3D className="h-full w-full">
+                    <img
+                      src="/images/hero-pizza.jpg"
+                      alt="Pizza artisanale Molino Pizza sortie du four, mozzarella fior di latte et basilic frais"
+                      className="h-full w-full object-cover"
+                    />
+                  </TiltCard3D>
+                )}
+
+                {heroView === 'photo' && (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-5">
+                    <div className="flex items-end justify-between gap-4">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#e5a862]">
+                          Fait minute · Chaque soir
+                        </p>
+                        <p className="font-editorial text-2xl font-semibold text-white">
+                          Margherita & Signatures DOP
+                        </p>
+                      </div>
+                      <span className="rounded-full border border-white/20 bg-black/40 px-3 py-1 text-xs font-medium text-[#faf6f0] backdrop-blur-sm">
+                        Dès 12,90 €
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -435,26 +555,25 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
             </h2>
             <p className="mt-4 text-base leading-relaxed text-[#5c4f47]">
               Rue Sauffroy, à deux pas de La Fourche, Molino Pizza célèbre la générosité de la
-              cuisine italienne. Chaque pizza est garnie d’ingrédients soigneusement sélectionnés —
-              gorgonzola DOP, olives Taggiasca, burrata fraîche, pesto de basilic — et complétée par
-              nos desserts maison.
+              cuisine italienne. Chaque pizza est garnie d’ingrédients sélectionnés — gorgonzola
+              DOP, olives Taggiasca, burrata fraîche, pesto de basilic — et complétée par nos
+              desserts maison.
             </p>
 
             <div className="mt-7 grid gap-4 sm:grid-cols-2">
               <div className="rounded-2xl border border-[#e5d8c8] bg-white p-4">
                 <Flame className="h-5 w-5 text-[#b93824]" />
-                <h3 className="mt-2.5 text-sm font-bold text-[#1a1412]">Cuisson maîtrisée</h3>
+                <h3 className="mt-2.5 text-sm font-bold text-[#1a1412]">Pâte maturée 48h</h3>
                 <p className="mt-1 text-xs leading-relaxed text-[#665850]">
-                  Pâte légère et bordure dorée, travaillée chaque jour pour un équilibre croustillant
-                  et moelleux.
+                  Légère, digeste et bordure dorée, travaillée chaque jour pour un équilibre
+                  croustillant et moelleux.
                 </p>
               </div>
               <div className="rounded-2xl border border-[#e5d8c8] bg-white p-4">
                 <Sparkles className="h-5 w-5 text-[#35543b]" />
-                <h3 className="mt-2.5 text-sm font-bold text-[#1a1412]">Ingrédients DOP</h3>
+                <h3 className="mt-2.5 text-sm font-bold text-[#1a1412]">100 % sur-mesure</h3>
                 <p className="mt-1 text-xs leading-relaxed text-[#665850]">
-                  Burrata crémeuse, gorgonzola DOP, taleggio, bresaola et tiramisu au mascarpone
-                  maison.
+                  Ajoutez une burrata, retirez un ingrédient ou choisissez votre cuisson en un clic.
                 </p>
               </div>
             </div>
@@ -520,8 +639,8 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
                 Pizzas & Douceurs Italiennes
               </h2>
               <p className="mt-2 max-w-xl text-sm text-[#665850]">
-                Ajoutez vos plats au panier pour commander directement auprès de la pizzeria — sans
-                commission de plateforme.
+                Personnalisez vos pizzas (suppléments, retrait d’ingrédients, cuisson) et commandez
+                directement sans frais de plateforme.
               </p>
             </div>
 
@@ -539,7 +658,6 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
             </button>
           </div>
 
-          {/* Category Filters */}
           <div className="mt-8 flex flex-wrap gap-2">
             {(Object.keys(CATEGORY_LABELS) as Array<'all' | MenuCategory>).map((cat) => {
               const active = selectedCategory === cat;
@@ -562,82 +680,88 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
 
           {!settings.orders_enabled && (
             <div className="mt-6 rounded-2xl border border-[#b93824]/30 bg-[#b93824]/10 px-4 py-3 text-sm text-[#8a2617]">
-              Les commandes en ligne sont momentanément fermées. Vous pouvez consulter la carte ou
-              appeler le <strong>09 53 64 87 54</strong>.
+              Les commandes en ligne sont momentanément fermées. Appelez le{' '}
+              <strong>09 53 64 87 54</strong>.
             </div>
           )}
 
-          {/* Menu Grid */}
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {filteredMenu.map((item) => {
-              const qty = cart[item.id] || 0;
+              const qtyInCart = itemQuantitiesById.get(item.id) || 0;
+              const isPizza = item.category === 'signatures' || item.category === 'classiques';
               return (
                 <article
                   key={item.id}
-                  className="flex flex-col justify-between rounded-2xl border border-[#e5d8c8] bg-white p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#cfa982] hover:shadow-md"
+                  className="flex flex-col overflow-hidden rounded-2xl border border-[#e5d8c8] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-[#cfa982] hover:shadow-md"
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <h3 className="font-editorial text-2xl font-semibold leading-snug text-[#1a1412]">
-                        {item.name}
-                      </h3>
-                      <span className="shrink-0 text-base font-bold tabular-nums text-[#b93824]">
-                        {formatPrice(item.price)}
-                      </span>
-                    </div>
-
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {item.badge && (
-                        <span className="inline-flex items-center rounded-full bg-[#f4ece1] px-2.5 py-0.5 text-[11px] font-semibold text-[#8c5a23]">
-                          {item.badge}
-                        </span>
-                      )}
-                      {item.vegetarian === 1 && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#ebf3ec] px-2.5 py-0.5 text-[11px] font-semibold text-[#35543b]">
-                          <Leaf className="h-3 w-3" /> Végé
+                  {item.image_url && (
+                    <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#241c18]">
+                      <img
+                        src={item.image_url}
+                        alt={item.name}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+                      />
+                      {qtyInCart > 0 && (
+                        <span className="absolute top-3 right-3 rounded-full bg-[#b93824] px-2.5 py-1 text-xs font-bold tabular-nums text-white shadow">
+                          {qtyInCart} au panier
                         </span>
                       )}
                     </div>
+                  )}
 
-                    <p className="mt-3 text-sm leading-relaxed text-[#62544c]">{item.description}</p>
-                  </div>
+                  <div className="flex flex-1 flex-col justify-between p-5">
+                    <div>
+                      <div className="flex items-start justify-between gap-3">
+                        <h3 className="font-editorial text-2xl font-semibold leading-snug text-[#1a1412]">
+                          {item.name}
+                        </h3>
+                        <span className="shrink-0 text-base font-bold tabular-nums text-[#b93824]">
+                          {formatPrice(item.price)}
+                        </span>
+                      </div>
 
-                  {settings.orders_enabled && (
-                    <div className="mt-5 flex items-center justify-end border-t border-[#f0e7dc] pt-3.5">
-                      {qty === 0 ? (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {item.badge && (
+                          <span className="inline-flex items-center rounded-full bg-[#f4ece1] px-2.5 py-0.5 text-[11px] font-semibold text-[#8c5a23]">
+                            {item.badge}
+                          </span>
+                        )}
+                        {item.vegetarian === 1 && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#ebf3ec] px-2.5 py-0.5 text-[11px] font-semibold text-[#35543b]">
+                            <Leaf className="h-3 w-3" /> Végé
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="mt-3 text-sm leading-relaxed text-[#62544c]">
+                        {item.description}
+                      </p>
+                    </div>
+
+                    {settings.orders_enabled && (
+                      <div className="mt-5 flex items-center justify-end gap-2 border-t border-[#f0e7dc] pt-3.5">
+                        {isPizza && (
+                          <button
+                            type="button"
+                            onClick={() => openCustomizeModal(item)}
+                            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-[#d8c8b6] bg-[#faf6f0] px-3.5 py-2 text-xs font-semibold text-[#1a1412] transition-colors hover:border-[#b93824] hover:text-[#b93824]"
+                          >
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                            <span>Personnaliser</span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => addToCart(item.id)}
+                          onClick={() => addLineToCart(item)}
                           className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full bg-[#1a1412] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#b93824]"
                         >
                           <Plus className="h-3.5 w-3.5" />
                           <span>Ajouter</span>
                         </button>
-                      ) : (
-                        <div className="inline-flex items-center gap-2 rounded-full border border-[#1a1412] bg-[#faf6f0] p-1">
-                          <button
-                            type="button"
-                            onClick={() => decrementCart(item.id)}
-                            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white text-[#1a1412] transition-colors hover:bg-[#e5d8c8]"
-                            aria-label={`Retirer un ${item.name}`}
-                          >
-                            <Minus className="h-3.5 w-3.5" />
-                          </button>
-                          <span className="min-w-6 text-center text-sm font-bold tabular-nums">
-                            {qty}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => addToCart(item.id)}
-                            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-[#b93824] text-white transition-colors hover:bg-[#942919]"
-                            aria-label={`Ajouter un ${item.name}`}
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                      </div>
+                    )}
+                  </div>
                 </article>
               );
             })}
@@ -705,16 +829,25 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
                   pour <strong>{confirmedRes.guests} personne(s)</strong> le{' '}
                   <strong>{confirmedRes.date}</strong> à <strong>{confirmedRes.time}</strong>.
                 </p>
-                <p className="mt-2 text-xs text-[#665850]">
-                  Notre équipe vous confirmera si besoin par téléphone. À très vite Rue Sauffroy !
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setConfirmedRes(null)}
-                  className="mt-6 cursor-pointer rounded-full border border-[#1a1412] px-5 py-2 text-xs font-semibold text-[#1a1412] hover:bg-[#1a1412] hover:text-white"
-                >
-                  Faire une autre réservation
-                </button>
+                <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+                  <a
+                    href={`https://wa.me/${formatWaNumber(settings.whatsapp_phone || '0953648754')}?text=${encodeURIComponent(
+                      `Bonjour Molino Pizza ! Je viens de réserver une table (${confirmedRes.reservation_code}) pour ${confirmedRes.guests} pers. le ${confirmedRes.date} à ${confirmedRes.time}.`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#25D366] px-4 py-2 text-xs font-semibold text-[#0b2e17]"
+                  >
+                    <MessageCircle className="h-4 w-4" /> Confirmer sur WhatsApp
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmedRes(null)}
+                    className="cursor-pointer rounded-full border border-[#1a1412] px-4 py-2 text-xs font-semibold text-[#1a1412]"
+                  >
+                    Nouvelle réservation
+                  </button>
+                </div>
               </div>
             ) : !settings.reservations_enabled ? (
               <div className="flex h-full items-center justify-center rounded-2xl bg-[#faf6f0] p-8 text-center text-sm text-[#665850]">
@@ -747,7 +880,7 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
                       id="res-time"
                       value={resForm.time}
                       onChange={(e) => setResForm({ ...resForm, time: e.target.value })}
-                      className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-[#faf6f0]/60 px-3 py-2.5 text-sm outline-none focus:border-[#b93824] focus:bg-white"
+                      className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-[#faf6f0]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#b93824] focus:bg-white"
                     >
                       {TIME_SLOTS_RES.map((t) => (
                         <option key={t} value={t}>
@@ -761,20 +894,18 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
                     <label htmlFor="res-guests" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#5c4f47]">
                       Couverts *
                     </label>
-                    <div className="relative">
-                      <select
-                        id="res-guests"
-                        value={resForm.guests}
-                        onChange={(e) => setResForm({ ...resForm, guests: Number(e.target.value) })}
-                        className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-[#faf6f0]/60 px-3 py-2.5 text-sm outline-none focus:border-[#b93824] focus:bg-white"
-                      >
-                        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => (
-                          <option key={n} value={n}>
-                            {n} pers.
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <select
+                      id="res-guests"
+                      value={resForm.guests}
+                      onChange={(e) => setResForm({ ...resForm, guests: Number(e.target.value) })}
+                      className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-[#faf6f0]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#b93824] focus:bg-white"
+                    >
+                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => (
+                        <option key={n} value={n}>
+                          {n} pers.
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
@@ -923,11 +1054,14 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
       {/* Footer */}
       <footer className="bg-[#1a1412] py-10 text-[#c7b9ac]">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-xs sm:flex-row sm:px-6">
-          <div>
-            <span className="font-editorial text-xl font-semibold text-[#faf6f0]">Molino Pizza</span>
-            <span className="ml-2">· 5 Rue Sauffroy, 75017 Paris · 09 53 64 87 54</span>
+          <div className="flex items-center gap-3">
+            <MolinoLogo size={34} />
+            <div>
+              <span className="font-editorial text-xl font-semibold text-[#faf6f0]">Molino Pizza</span>
+              <span className="ml-2">· 5 Rue Sauffroy, 75017 Paris · 09 53 64 87 54</span>
+            </div>
           </div>
-          <div className="flex items-center gap-5">
+          <div className="flex items-center gap-4">
             <Link
               href="/admin"
               className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3.5 py-1.5 text-xs font-medium text-[#e5d8c8] transition-colors hover:border-[#e5a862] hover:text-white"
@@ -938,6 +1072,142 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
           </div>
         </div>
       </footer>
+
+      {/* Pizza Customization Modal */}
+      {customizingItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Personnaliser ${customizingItem.name}`}
+            className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-[#faf6f0] shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#e5d8c8] px-5 py-4">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#b93824]">
+                  Personnalisation
+                </p>
+                <h2 className="font-editorial text-2xl font-semibold text-[#1a1412]">
+                  {customizingItem.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCustomizingItem(null)}
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#dfd1c0] hover:bg-white"
+                aria-label="Fermer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
+              {/* Remove ingredients */}
+              {customizingItem.ingredients && customizingItem.ingredients.trim().length > 0 && (
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c4f47]">
+                    Retirer des ingrédients (gratuit)
+                  </h3>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {customizingItem.ingredients
+                      .split(',')
+                      .map((ing) => ing.trim())
+                      .filter(Boolean)
+                      .map((ing) => {
+                        const checked = removedIngredients.includes(ing);
+                        return (
+                          <button
+                            key={ing}
+                            type="button"
+                            onClick={() =>
+                              setRemovedIngredients((prev) =>
+                                checked ? prev.filter((x) => x !== ing) : [...prev, ing]
+                              )
+                            }
+                            className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                              checked
+                                ? 'border-[#b93824] bg-[#b93824] text-white line-through'
+                                : 'border-[#dfd1c0] bg-white text-[#3b2f2a] hover:border-[#b93824]'
+                            }`}
+                          >
+                            Sans {ing}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
+              {/* Paid Toppings */}
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c4f47]">
+                  Ajouter des suppléments
+                </h3>
+                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                  {toppings.map((t) => {
+                    const checked = selectedExtraIds.includes(t.id);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() =>
+                          setSelectedExtraIds((prev) =>
+                            checked ? prev.filter((x) => x !== t.id) : [...prev, t.id]
+                          )
+                        }
+                        className={`flex cursor-pointer items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs font-medium transition-colors ${
+                          checked
+                            ? 'border-[#35543b] bg-[#ebf3ec] text-[#1a1412]'
+                            : 'border-[#e5d8c8] bg-white text-[#3b2f2a] hover:border-[#cfa982]'
+                        }`}
+                      >
+                        <span>{t.name}</span>
+                        <span className="ml-2 shrink-0 font-bold tabular-nums text-[#35543b]">
+                          +{formatPrice(t.price)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Cooking preference */}
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c4f47]">
+                  Cuisson / Découpe
+                </h3>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {COOKING_OPTIONS.map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => setCookingPref(opt)}
+                      className={`cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        cookingPref === opt
+                          ? 'border-[#1a1412] bg-[#1a1412] text-white'
+                          : 'border-[#dfd1c0] bg-white text-[#4a3e37]'
+                      }`}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-[#e5d8c8] bg-white px-5 py-4">
+              <button
+                type="button"
+                onClick={confirmCustomize}
+                className="flex min-h-[48px] w-full cursor-pointer items-center justify-between rounded-full bg-[#b93824] px-6 py-3 text-sm font-semibold text-white hover:bg-[#942919]"
+              >
+                <span>Ajouter au panier</span>
+                <span className="tabular-nums">{formatPrice(customizingTotal)}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Cart & Checkout Drawer */}
       {cartOpen && (
@@ -975,28 +1245,31 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
                     Commande envoyée !
                   </h3>
                   <p className="mt-2 text-sm text-[#3f342e]">
-                    Numéro de commande :{' '}
+                    Reçu n°{' '}
                     <strong className="font-mono text-[#1a1412]">{confirmedOrder.order_code}</strong>
                   </p>
                   <p className="mt-1 text-sm font-semibold text-[#b93824]">
-                    Total : {formatPrice(confirmedOrder.total)} (règlement sur place ou à la
-                    livraison)
+                    Total : {formatPrice(confirmedOrder.total)}
                   </p>
-                  <p className="mt-3 text-xs text-[#5c4f47]">
-                    Votre commande a été transmise en cuisine chez Molino Pizza.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmedOrder(null);
-                      setCartOpen(false);
-                    }}
-                    className="mt-5 cursor-pointer rounded-full bg-[#1a1412] px-5 py-2.5 text-xs font-semibold text-white"
-                  >
-                    Retour au site
-                  </button>
+
+                  <div className="mt-5 flex flex-col gap-2.5">
+                    <Link
+                      href={`/suivi/${confirmedOrder.order_code}`}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#1a1412] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#b93824]"
+                    >
+                      <Receipt className="h-4 w-4" /> Voir mon reçu & suivi en direct
+                    </Link>
+                    <a
+                      href={confirmedWaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#25D366] px-5 py-2.5 text-xs font-semibold text-[#0b2e17]"
+                    >
+                      <MessageCircle className="h-4 w-4" /> Envoyer sur WhatsApp
+                    </a>
+                  </div>
                 </div>
-              ) : cartEntries.length === 0 ? (
+              ) : cartLines.length === 0 ? (
                 <div className="py-16 text-center">
                   <ShoppingBag className="mx-auto h-10 w-10 text-[#c5b5a5]" />
                   <p className="mt-3 text-sm font-medium text-[#5c4f47]">
@@ -1012,44 +1285,57 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
                 </div>
               ) : (
                 <form id="checkout-form" onSubmit={submitOrder} className="space-y-5">
-                  {/* Items */}
                   <ul className="divide-y divide-[#e5d8c8] rounded-2xl border border-[#e5d8c8] bg-white px-4">
-                    {cartEntries.map(({ item, quantity }) => (
-                      <li key={item.id} className="flex items-center justify-between gap-3 py-3.5">
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-[#1a1412]">
-                            {item.name}
-                          </p>
-                          <p className="text-xs tabular-nums text-[#665850]">
-                            {formatPrice(item.price)} × {quantity}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => decrementCart(item.id)}
-                            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#dfd1c0] hover:bg-[#f4ece1]"
-                            aria-label="Moins"
-                          >
-                            <Minus className="h-3.5 w-3.5" />
-                          </button>
-                          <span className="w-6 text-center text-sm font-bold tabular-nums">
-                            {quantity}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => addToCart(item.id)}
-                            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-[#1a1412] text-white hover:bg-[#b93824]"
-                            aria-label="Plus"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </li>
-                    ))}
+                    {cartLines.map((line) => {
+                      const unit =
+                        line.item.price + line.extras.reduce((s, e) => s + e.price, 0);
+                      return (
+                        <li key={line.key} className="flex items-start justify-between gap-3 py-3.5">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-[#1a1412]">{line.item.name}</p>
+                            {line.extras.length > 0 && (
+                              <p className="mt-0.5 text-[11px] text-[#35543b]">
+                                + {line.extras.map((e) => e.name).join(', ')}
+                              </p>
+                            )}
+                            {line.removed.length > 0 && (
+                              <p className="mt-0.5 text-[11px] text-[#b93824]">
+                                Sans : {line.removed.join(', ')}
+                              </p>
+                            )}
+                            {line.cooking !== 'Normale' && (
+                              <p className="mt-0.5 text-[11px] text-[#665850]">{line.cooking}</p>
+                            )}
+                            <p className="mt-1 text-xs tabular-nums text-[#665850]">
+                              {formatPrice(unit)} × {line.quantity}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => updateLineQty(line.key, -1)}
+                              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#dfd1c0] hover:bg-[#f4ece1]"
+                              aria-label="Moins"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="w-6 text-center text-sm font-bold tabular-nums">
+                              {line.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => updateLineQty(line.key, 1)}
+                              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-[#1a1412] text-white hover:bg-[#b93824]"
+                              aria-label="Plus"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
 
-                  {/* Pickup vs Delivery */}
                   <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#e5d8c8] bg-white p-1.5">
                     <button
                       type="button"
@@ -1075,7 +1361,6 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
                     </button>
                   </div>
 
-                  {/* Customer Info */}
                   <div className="space-y-3">
                     <div>
                       <label htmlFor="ord-name" className="mb-1 block text-xs font-semibold text-[#5c4f47]">
@@ -1157,7 +1442,7 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
                       <input
                         id="ord-notes"
                         type="text"
-                        placeholder="Ex. Bien cuite, sans olives, couverts…"
+                        placeholder="Ex. Code porte, couverts, sauce piquante…"
                         value={orderForm.notes}
                         onChange={(e) => setOrderForm({ ...orderForm, notes: e.target.value })}
                         className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 py-2 text-sm outline-none focus:border-[#b93824]"
@@ -1174,7 +1459,7 @@ export function StorefrontClient({ initialMenu, settings }: StorefrontClientProp
               )}
             </div>
 
-            {cartEntries.length > 0 && !confirmedOrder && (
+            {cartLines.length > 0 && !confirmedOrder && (
               <div className="border-t border-[#e5d8c8] bg-white px-5 py-4">
                 <div className="mb-3 flex items-center justify-between text-base font-bold text-[#1a1412]">
                   <span>Total à régler</span>

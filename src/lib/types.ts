@@ -10,6 +10,21 @@ export interface MenuItem {
   vegetarian: number;
   available: number;
   sort_order: number;
+  ingredients?: string;
+  image_url?: string | null;
+}
+
+export interface Topping {
+  id: number;
+  name: string;
+  price: number;
+  available: number;
+}
+
+export interface OrderExtra {
+  id: number;
+  name: string;
+  price: number;
 }
 
 export interface OrderItem {
@@ -17,6 +32,9 @@ export interface OrderItem {
   name: string;
   price: number;
   quantity: number;
+  extras?: OrderExtra[];
+  removed?: string[];
+  cooking?: string;
 }
 
 export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'completed' | 'cancelled';
@@ -54,10 +72,21 @@ export interface Reservation {
   created_at: string;
 }
 
+export interface InventoryItem {
+  id: number;
+  name: string;
+  quantity: number;
+  unit: string;
+  min_threshold: number;
+  updated_at: string;
+}
+
 export interface StoreSettings {
   orders_enabled: boolean;
   reservations_enabled: boolean;
   banner_message: string;
   prep_time_minutes: number;
   hours_summary: string;
+  ntfy_topic: string;
+  whatsapp_phone: string;
 }

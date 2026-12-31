@@ -1,5 +1,5 @@
 import { isAdminAuthenticated } from '@/lib/auth';
-import { getMenuItems, getSettings, listOrders, listReservations } from '@/lib/db';
+import { getMenuItems, getSettings, listInventory, listOrders, listReservations } from '@/lib/db';
 import { AdminDashboard } from '@/components/AdminDashboard';
 
 export const dynamic = 'force-dynamic';
@@ -14,6 +14,7 @@ export default async function AdminPage() {
         initialOrders={[]}
         initialReservations={[]}
         initialMenu={[]}
+        initialInventory={[]}
         initialSettings={getSettings()}
       />
     );
@@ -25,6 +26,7 @@ export default async function AdminPage() {
       initialOrders={listOrders()}
       initialReservations={listReservations()}
       initialMenu={getMenuItems(false)}
+      initialInventory={listInventory()}
       initialSettings={getSettings()}
     />
   );

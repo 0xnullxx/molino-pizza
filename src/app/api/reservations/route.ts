@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createReservation, getSettings, listReservations } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/auth';
+import { sendNtfyNotification } from '@/lib/notify';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,6 +46,18 @@ export async function POST(request: Request) {
       guests: Number(body.guests) || 2,
       notes: body.notes ? String(body.notes) : '',
     });
+
+    if (settings.ntfy_topic) {
+      void sendNtfyNotification({
+        topic: settings.ntfy_topic,
+        title: `Réservation ${reservation.reservation_code} (${reservation.guests} pers.)`,
+        message: `${reservation.customer_name} (${reservation.customer_phone})\nLe ${reservation.date} à ${reservation.time}${
+          reservation.notes ? `\nNote : ${reservation.notes}` : ''
+        }`,
+        priority: 'high',
+        tags: 'calendar,fork_and_knife',
+      });
+    }
 
     return NextResponse.json({ reservation }, { status: 201 });
   } catch (err) {

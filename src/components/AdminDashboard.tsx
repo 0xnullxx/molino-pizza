@@ -1,9 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  ChefHat,
   LogOut,
   RefreshCw,
   ShoppingBag,
@@ -24,8 +23,14 @@ import {
   Euro,
   Truck,
   Store,
+  Package,
+  AlertTriangle,
+  MessageCircle,
+  Bell,
+  Receipt,
 } from 'lucide-react';
 import type {
+  InventoryItem,
   MenuCategory,
   MenuItem,
   Order,
@@ -34,16 +39,18 @@ import type {
   ReservationStatus,
   StoreSettings,
 } from '@/lib/types';
+import { MolinoLogo } from './MolinoLogo';
 
 interface AdminDashboardProps {
   initialAuthenticated: boolean;
   initialOrders: Order[];
   initialReservations: Reservation[];
   initialMenu: MenuItem[];
+  initialInventory: InventoryItem[];
   initialSettings: StoreSettings;
 }
 
-type TabKey = 'orders' | 'reservations' | 'menu' | 'settings';
+type TabKey = 'orders' | 'reservations' | 'inventory' | 'menu' | 'settings';
 
 const ORDER_STATUS_META: Record<OrderStatus, { label: string; badge: string }> = {
   pending: { label: 'Nouvelle', badge: 'bg-[#b93824]/15 text-[#942919] border-[#b93824]/30' },
@@ -65,11 +72,39 @@ function formatPrice(v: number) {
   return v.toFixed(2).replace('.', ',') + ' €';
 }
 
+function formatWaPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('0') && digits.length === 10) return `33${digits.slice(1)}`;
+  return digits;
+}
+
+function playKitchenChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.18, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.46);
+  } catch {
+    // autoplay might be blocked before interaction
+  }
+}
+
 export function AdminDashboard({
   initialAuthenticated,
   initialOrders,
   initialReservations,
   initialMenu,
+  initialInventory,
   initialSettings,
 }: AdminDashboardProps) {
   const [authenticated, setAuthenticated] = useState(initialAuthenticated);
@@ -82,9 +117,11 @@ export function AdminDashboard({
   const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [reservations, setReservations] = useState<Reservation[]>(initialReservations);
   const [menu, setMenu] = useState<MenuItem[]>(initialMenu);
+  const [inventory, setInventory] = useState<InventoryItem[]>(initialInventory);
   const [settings, setSettings] = useState<StoreSettings>(initialSettings);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState('');
+  const lastOrderCountRef = useRef<number>(initialOrders.length);
 
   // New menu item form
   const [newItem, setNewItem] = useState({
@@ -96,33 +133,51 @@ export function AdminDashboard({
     vegetarian: false,
   });
 
+  // New inventory item form
+  const [newStock, setNewStock] = useState({
+    name: '',
+    quantity: '10',
+    unit: 'kg',
+    min_threshold: '2',
+  });
+
   function showToast(msg: string) {
     setToast(msg);
-    setTimeout(() => setToast(''), 3000);
+    setTimeout(() => setToast(''), 3200);
   }
 
   const fetchAll = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [ordRes, resRes, menuRes, setRes] = await Promise.all([
+      const [ordRes, resRes, menuRes, invRes, setRes] = await Promise.all([
         fetch('/api/orders'),
         fetch('/api/reservations'),
         fetch('/api/menu?all=1'),
+        fetch('/api/inventory'),
         fetch('/api/settings'),
       ]);
       if (ordRes.status === 401) {
         setAuthenticated(false);
         return;
       }
-      const [ordData, resData, menuData, setData] = await Promise.all([
+      const [ordData, resData, menuData, invData, setData] = await Promise.all([
         ordRes.json(),
         resRes.json(),
         menuRes.json(),
+        invRes.json(),
         setRes.json(),
       ]);
-      setOrders(ordData.orders || []);
+      const nextOrders: Order[] = ordData.orders || [];
+      if (nextOrders.length > lastOrderCountRef.current) {
+        playKitchenChime();
+        showToast('Nouvelle commande reçue en cuisine !');
+      }
+      lastOrderCountRef.current = nextOrders.length;
+
+      setOrders(nextOrders);
       setReservations(resData.reservations || []);
       setMenu(menuData.items || []);
+      setInventory(invData.items || []);
       if (setData.settings) setSettings(setData.settings);
     } finally {
       setRefreshing(false);
@@ -190,6 +245,47 @@ export function AdminDashboard({
       const { reservation } = await res.json();
       setReservations((prev) => prev.map((r) => (r.id === id ? reservation : r)));
       showToast(`Réservation ${reservation.reservation_code} → ${RES_STATUS_META[status].label}`);
+    }
+  }
+
+  async function adjustInventory(id: number, patch: { delta?: number; quantity?: number; min_threshold?: number }) {
+    const res = await fetch(`/api/inventory/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      const { item } = await res.json();
+      setInventory((prev) => prev.map((i) => (i.id === id ? item : i)));
+    }
+  }
+
+  async function handleCreateStock(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch('/api/inventory', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: newStock.name,
+        quantity: Number(newStock.quantity),
+        unit: newStock.unit,
+        min_threshold: Number(newStock.min_threshold),
+      }),
+    });
+    if (res.ok) {
+      const { item } = await res.json();
+      setInventory((prev) => [...prev, item]);
+      setNewStock({ name: '', quantity: '10', unit: 'kg', min_threshold: '2' });
+      showToast(`${item.name} ajouté aux stocks`);
+    }
+  }
+
+  async function handleDeleteStock(item: InventoryItem) {
+    if (!confirm(`Supprimer "${item.name}" des stocks ?`)) return;
+    const res = await fetch(`/api/inventory/${item.id}`, { method: 'DELETE' });
+    if (res.ok) {
+      setInventory((prev) => prev.filter((i) => i.id !== item.id));
+      showToast(`${item.name} supprimé`);
     }
   }
 
@@ -269,6 +365,28 @@ export function AdminDashboard({
     }
   }
 
+  async function testNtfy() {
+    if (!settings.ntfy_topic.trim()) {
+      showToast('Renseignez d’abord un nom de topic ntfy.');
+      return;
+    }
+    const res = await fetch('/api/admin/test-ntfy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic: settings.ntfy_topic }),
+    });
+    if (res.ok) {
+      showToast('Notification test envoyée sur ntfy.sh !');
+    } else {
+      showToast('Erreur envoi ntfy.sh');
+    }
+  }
+
+  const lowStockItems = useMemo(
+    () => inventory.filter((i) => i.quantity <= i.min_threshold),
+    [inventory]
+  );
+
   const kpis = useMemo(() => {
     const pendingOrders = orders.filter((o) => o.status === 'pending').length;
     const activeOrders = orders.filter((o) => ['pending', 'preparing', 'ready'].includes(o.status)).length;
@@ -289,9 +407,7 @@ export function AdminDashboard({
       <div className="flex min-h-dvh items-center justify-center bg-[#1a1412] px-4">
         <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#faf6f0] p-7 shadow-2xl">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1a1412] text-[#e5a862]">
-              <ChefHat className="h-5 w-5" />
-            </div>
+            <MolinoLogo size={46} />
             <div>
               <h1 className="font-editorial text-2xl font-bold text-[#1a1412]">
                 Espace Pizzaiolo
@@ -351,15 +467,13 @@ export function AdminDashboard({
       <header className="sticky top-0 z-30 border-b border-[#e5d8c8] bg-[#1a1412] text-[#faf6f0]">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#b93824] text-white">
-              <ChefHat className="h-5 w-5" />
-            </div>
+            <MolinoLogo size={38} />
             <div>
               <h1 className="font-editorial text-xl font-bold leading-none">
                 Molino Pizza · Cuisine & Salle
               </h1>
               <p className="mt-0.5 text-[11px] text-[#c7b9ac]">
-                Synchro automatique toutes les 10s
+                Synchro auto 10s · Alerte sonore active
               </p>
             </div>
           </div>
@@ -392,7 +506,6 @@ export function AdminDashboard({
         </div>
       </header>
 
-      {/* Toast */}
       {toast && (
         <div
           role="status"
@@ -417,11 +530,17 @@ export function AdminDashboard({
           </div>
           <div className="rounded-2xl border border-[#e5d8c8] bg-white p-4">
             <div className="flex items-center justify-between text-xs font-medium text-[#665850]">
-              <span>Commandes actives</span>
-              <ShoppingBag className="h-4 w-4 text-[#1a1412]" />
+              <span>Alertes stock bas</span>
+              <AlertTriangle
+                className={`h-4 w-4 ${lowStockItems.length > 0 ? 'text-[#b93824]' : 'text-[#35543b]'}`}
+              />
             </div>
-            <p className="mt-1.5 text-3xl font-bold tabular-nums text-[#1a1412]">
-              {kpis.activeOrders}
+            <p
+              className={`mt-1.5 text-3xl font-bold tabular-nums ${
+                lowStockItems.length > 0 ? 'text-[#b93824]' : 'text-[#35543b]'
+              }`}
+            >
+              {lowStockItems.length}
             </p>
           </div>
           <div className="rounded-2xl border border-[#e5d8c8] bg-white p-4">
@@ -449,8 +568,15 @@ export function AdminDashboard({
           {[
             { key: 'orders' as TabKey, label: 'Commandes', icon: ShoppingBag, count: kpis.activeOrders },
             { key: 'reservations' as TabKey, label: 'Réservations', icon: Calendar, count: kpis.activeRes },
+            {
+              key: 'inventory' as TabKey,
+              label: 'Stocks',
+              icon: Package,
+              count: lowStockItems.length > 0 ? lowStockItems.length : undefined,
+              alert: lowStockItems.length > 0,
+            },
             { key: 'menu' as TabKey, label: 'La Carte', icon: UtensilsCrossed, count: menu.length },
-            { key: 'settings' as TabKey, label: 'Service & Horaires', icon: Settings },
+            { key: 'settings' as TabKey, label: 'Service & Notifs', icon: Settings },
           ].map((item) => {
             const Icon = item.icon;
             const active = tab === item.key;
@@ -470,7 +596,11 @@ export function AdminDashboard({
                 {item.count !== undefined && (
                   <span
                     className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${
-                      active ? 'bg-white/20 text-white' : 'bg-[#f4ece1] text-[#1a1412]'
+                      item.alert
+                        ? 'bg-[#b93824] text-white'
+                        : active
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#f4ece1] text-[#1a1412]'
                     }`}
                   >
                     {item.count}
@@ -517,6 +647,12 @@ export function AdminDashboard({
               <div className="grid gap-4 md:grid-cols-2">
                 {visibleOrders.map((order) => {
                   const meta = ORDER_STATUS_META[order.status];
+                  const waMessage =
+                    order.status === 'ready'
+                      ? `Bonjour ${order.customer_name}, votre commande Molino Pizza ${order.order_code} est prête ! À tout de suite au 5 Rue Sauffroy.`
+                      : `Bonjour ${order.customer_name}, votre commande Molino Pizza ${order.order_code} (${formatPrice(order.total)}) est bien prise en charge !`;
+                  const waHref = `https://wa.me/${formatWaPhone(order.customer_phone)}?text=${encodeURIComponent(waMessage)}`;
+
                   return (
                     <article
                       key={order.id}
@@ -566,15 +702,32 @@ export function AdminDashboard({
                           )}
                         </div>
 
-                        <ul className="mt-3 space-y-1.5 rounded-xl bg-[#faf6f0] p-3 text-sm">
+                        <ul className="mt-3 space-y-2 rounded-xl bg-[#faf6f0] p-3 text-sm">
                           {order.items.map((it, idx) => (
-                            <li key={idx} className="flex justify-between gap-2">
-                              <span>
-                                <strong className="tabular-nums">{it.quantity}×</strong> {it.name}
-                              </span>
-                              <span className="tabular-nums text-[#665850]">
-                                {formatPrice(it.price * it.quantity)}
-                              </span>
+                            <li key={idx}>
+                              <div className="flex justify-between gap-2">
+                                <span>
+                                  <strong className="tabular-nums">{it.quantity}×</strong> {it.name}
+                                </span>
+                                <span className="tabular-nums text-[#665850]">
+                                  {formatPrice(it.price * it.quantity)}
+                                </span>
+                              </div>
+                              {it.extras && it.extras.length > 0 && (
+                                <p className="mt-0.5 text-xs font-semibold text-[#35543b]">
+                                  + {it.extras.map((e) => e.name).join(', ')}
+                                </p>
+                              )}
+                              {it.removed && it.removed.length > 0 && (
+                                <p className="mt-0.5 text-xs font-semibold text-[#b93824]">
+                                  SANS : {it.removed.join(', ')}
+                                </p>
+                              )}
+                              {it.cooking && it.cooking !== 'Normale' && (
+                                <p className="mt-0.5 text-xs font-medium text-amber-800">
+                                  Cuisson : {it.cooking}
+                                </p>
+                              )}
                             </li>
                           ))}
                         </ul>
@@ -586,10 +739,29 @@ export function AdminDashboard({
                         )}
                       </div>
 
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#f0e7dc] pt-3.5">
-                        <span className="text-base font-bold tabular-nums text-[#1a1412]">
-                          Total : {formatPrice(order.total)}
-                        </span>
+                      <div className="mt-4 space-y-3 border-t border-[#f0e7dc] pt-3.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-base font-bold tabular-nums text-[#1a1412]">
+                            Total : {formatPrice(order.total)}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <Link
+                              href={`/suivi/${order.order_code}`}
+                              target="_blank"
+                              className="inline-flex items-center gap-1 rounded-full border border-[#dfd1c0] px-2.5 py-1 text-[11px] font-semibold text-[#4a3e37] hover:bg-[#faf6f0]"
+                            >
+                              <Receipt className="h-3 w-3" /> Reçu
+                            </Link>
+                            <a
+                              href={waHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-full bg-[#25D366] px-2.5 py-1 text-[11px] font-semibold text-[#0b2e17]"
+                            >
+                              <MessageCircle className="h-3 w-3" /> WhatsApp
+                            </a>
+                          </div>
+                        </div>
 
                         <div className="flex flex-wrap gap-1.5">
                           {order.status === 'pending' && (
@@ -648,6 +820,9 @@ export function AdminDashboard({
             ) : (
               reservations.map((res) => {
                 const meta = RES_STATUS_META[res.status];
+                const waHref = `https://wa.me/${formatWaPhone(res.customer_phone)}?text=${encodeURIComponent(
+                  `Bonjour ${res.customer_name}, votre table chez Molino Pizza pour ${res.guests} pers. le ${res.date} à ${res.time} (${res.reservation_code}) est bien confirmée ! À bientôt.`
+                )}`;
                 return (
                   <article
                     key={res.id}
@@ -668,7 +843,7 @@ export function AdminDashboard({
                       <p className="text-base font-semibold text-[#1a1412]">
                         {res.date} à {res.time} — {res.customer_name}
                       </p>
-                      <p className="flex items-center gap-2 text-xs text-[#665850]">
+                      <p className="flex flex-wrap items-center gap-2 text-xs text-[#665850]">
                         <Phone className="h-3.5 w-3.5" />
                         <a href={`tel:${res.customer_phone}`} className="font-semibold text-[#b93824] underline">
                           {res.customer_phone}
@@ -677,7 +852,15 @@ export function AdminDashboard({
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={waHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full bg-[#25D366] px-3 py-2 text-xs font-semibold text-[#0b2e17]"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+                      </a>
                       {res.status === 'pending' && (
                         <button
                           type="button"
@@ -722,10 +905,133 @@ export function AdminDashboard({
           </section>
         )}
 
-        {/* TAB 3: MENU MANAGEMENT */}
+        {/* TAB 3: INVENTORY / STOCKS */}
+        {tab === 'inventory' && (
+          <section className="mt-6 space-y-6">
+            {lowStockItems.length > 0 && (
+              <div className="flex items-start gap-3 rounded-2xl border border-[#b93824]/30 bg-[#b93824]/10 p-4 text-sm text-[#8a2617]">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+                <div>
+                  <p className="font-bold">
+                    {lowStockItems.length} ingrédient{lowStockItems.length > 1 ? 's' : ''} sous le
+                    seuil d’alerte :
+                  </p>
+                  <p className="mt-0.5 text-xs">
+                    {lowStockItems
+                      .map((i) => `${i.name} (${i.quantity} ${i.unit})`)
+                      .join(' · ')}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <form
+              onSubmit={handleCreateStock}
+              className="rounded-2xl border border-[#e5d8c8] bg-white p-5"
+            >
+              <h2 className="font-editorial text-2xl font-semibold text-[#1a1412]">
+                Ajouter un ingrédient au stock
+              </h2>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <input
+                  type="text"
+                  required
+                  placeholder="Nom (ex. Farine Caputo 00)"
+                  value={newStock.name}
+                  onChange={(e) => setNewStock({ ...newStock, name: e.target.value })}
+                  className="min-h-[42px] rounded-xl border border-[#dfd1c0] px-3 text-sm lg:col-span-2"
+                />
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  required
+                  placeholder="Quantité"
+                  value={newStock.quantity}
+                  onChange={(e) => setNewStock({ ...newStock, quantity: e.target.value })}
+                  className="min-h-[42px] rounded-xl border border-[#dfd1c0] px-3 text-sm"
+                />
+                <input
+                  type="text"
+                  required
+                  placeholder="Unité (kg, pièces…)"
+                  value={newStock.unit}
+                  onChange={(e) => setNewStock({ ...newStock, unit: e.target.value })}
+                  className="min-h-[42px] rounded-xl border border-[#dfd1c0] px-3 text-sm"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#b93824] px-4 text-sm font-semibold text-white hover:bg-[#942919]"
+                >
+                  <Plus className="h-4 w-4" /> Ajouter
+                </button>
+              </div>
+            </form>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              {inventory.map((item) => {
+                const isLow = item.quantity <= item.min_threshold;
+                return (
+                  <div
+                    key={item.id}
+                    className={`flex flex-col justify-between gap-3 rounded-2xl border bg-white p-4 ${
+                      isLow ? 'border-[#b93824]/50 ring-1 ring-[#b93824]/20' : 'border-[#e5d8c8]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-[#1a1412]">{item.name}</p>
+                        <p className="text-xs text-[#665850]">
+                          Seuil d’alerte : {item.min_threshold} {item.unit}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-full px-3 py-1 text-sm font-bold tabular-nums ${
+                            isLow
+                              ? 'bg-rose-100 text-[#942919]'
+                              : 'bg-emerald-50 text-[#35543b]'
+                          }`}
+                        >
+                          {item.quantity} {item.unit}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteStock(item)}
+                          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#8c7b6f] hover:bg-rose-50 hover:text-rose-700"
+                          aria-label={`Supprimer ${item.name}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[-5, -1, 1, 5, 10].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => void adjustInventory(item.id, { delta: d })}
+                          className={`min-h-[36px] min-w-[44px] cursor-pointer rounded-lg border px-2.5 text-xs font-bold tabular-nums transition-colors ${
+                            d < 0
+                              ? 'border-[#e5d8c8] bg-[#faf6f0] text-[#4a3e37] hover:bg-rose-50 hover:text-[#b93824]'
+                              : 'border-[#d5e3d7] bg-[#ebf3ec] text-[#35543b] hover:bg-[#35543b] hover:text-white'
+                          }`}
+                        >
+                          {d > 0 ? `+${d}` : d}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 4: MENU MANAGEMENT */}
         {tab === 'menu' && (
           <section className="mt-6 space-y-6">
-            {/* Add new dish */}
             <form
               onSubmit={handleCreateMenuItem}
               className="rounded-2xl border border-[#e5d8c8] bg-white p-5"
@@ -788,7 +1094,6 @@ export function AdminDashboard({
               </div>
             </form>
 
-            {/* Menu list */}
             <div className="overflow-hidden rounded-2xl border border-[#e5d8c8] bg-white">
               <div className="divide-y divide-[#efe6db]">
                 {menu.map((item) => (
@@ -845,7 +1150,7 @@ export function AdminDashboard({
           </section>
         )}
 
-        {/* TAB 4: SETTINGS */}
+        {/* TAB 5: SETTINGS & FREE NOTIFICATIONS */}
         {tab === 'settings' && (
           <section className="mt-6">
             <form
@@ -853,7 +1158,7 @@ export function AdminDashboard({
               className="max-w-2xl space-y-5 rounded-2xl border border-[#e5d8c8] bg-white p-6"
             >
               <h2 className="font-editorial text-2xl font-semibold text-[#1a1412]">
-                Contrôle rapide du service
+                Contrôle du service & Alertes gratuites
               </h2>
 
               <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#e5d8c8] p-4">
@@ -889,6 +1194,48 @@ export function AdminDashboard({
                   className="h-5 w-5 accent-[#b93824]"
                 />
               </label>
+
+              {/* Free Push Notifications via ntfy.sh */}
+              <div className="rounded-2xl border border-[#e5d8c8] bg-[#faf6f0] p-4">
+                <div className="flex items-center gap-2 text-sm font-bold text-[#1a1412]">
+                  <Bell className="h-4 w-4 text-[#b93824]" />
+                  <span>Alertes push gratuites sur téléphone (ntfy.sh)</span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-[#665850]">
+                  Installez l’app gratuite <strong>ntfy</strong> sur iPhone/Android, abonnez-vous à
+                  un nom de topic secret (ex. <code>molino-cuisine-75017</code>) et renseignez-le
+                  ici pour recevoir une notification instantanée à chaque commande ou réservation.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    placeholder="ex. molino-cuisine-75017"
+                    value={settings.ntfy_topic}
+                    onChange={(e) => setSettings({ ...settings, ntfy_topic: e.target.value })}
+                    className="min-h-[42px] flex-1 rounded-xl border border-[#dfd1c0] bg-white px-3.5 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void testNtfy()}
+                    className="min-h-[42px] cursor-pointer rounded-xl border border-[#1a1412] bg-white px-4 text-xs font-semibold text-[#1a1412] hover:bg-[#1a1412] hover:text-white"
+                  >
+                    Tester la notif
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-[#5c4f47]">
+                  Numéro WhatsApp du restaurant (pour les reçus clients)
+                </label>
+                <input
+                  type="tel"
+                  placeholder="06 12 34 56 78 ou 09 53 64 87 54"
+                  value={settings.whatsapp_phone}
+                  onChange={(e) => setSettings({ ...settings, whatsapp_phone: e.target.value })}
+                  className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] px-3.5 text-sm"
+                />
+              </div>
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-[#5c4f47]">
