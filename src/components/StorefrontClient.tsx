@@ -116,7 +116,7 @@ export function StorefrontClient({ initialMenu, toppings, settings }: Storefront
   const [selectedCategory, setSelectedCategory] = useState<'all' | MenuCategory>('all');
   const [vegOnly, setVegOnly] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [heroView, setHeroView] = useState<'3d' | 'photo'>('3d');
+  const [heroView, setHeroView] = useState<'3d' | 'photo'>('photo');
 
   // Customization modal state
   const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);

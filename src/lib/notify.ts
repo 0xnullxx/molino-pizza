@@ -8,18 +8,32 @@ export async function sendNtfyNotification(params: {
   const cleanTopic = params.topic.trim().replace(/[^a-zA-Z0-9_-]/g, '');
   if (!cleanTopic) return { ok: false, error: 'Topic ntfy vide' };
 
+  const priorityMap: Record<string, number> = {
+    default: 3,
+    high: 4,
+    urgent: 5,
+  };
+
   try {
-    const res = await fetch(`https://ntfy.sh/${cleanTopic}`, {
+    const res = await fetch('https://ntfy.sh/', {
       method: 'POST',
       headers: {
-        Title: params.title,
-        Priority: params.priority || 'high',
-        Tags: params.tags || 'pizza',
+        'Content-Type': 'application/json',
       },
-      body: params.message,
+      body: JSON.stringify({
+        topic: cleanTopic,
+        title: params.title,
+        message: params.message,
+        priority: priorityMap[params.priority || 'high'] ?? 4,
+        tags: (params.tags || 'pizza')
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+      }),
     });
     if (!res.ok) {
-      return { ok: false, error: `HTTP ${res.status}` };
+      const txt = await res.text().catch(() => '');
+      return { ok: false, error: `HTTP ${res.status}${txt ? `: ${txt.slice(0, 120)}` : ''}` };
     }
     return { ok: true };
   } catch (err) {
