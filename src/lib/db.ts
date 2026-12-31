@@ -325,6 +325,22 @@ const MENU_METADATA: Record<string, { ingredients: string; image_url: string | n
     ingredients: 'Noisettes',
     image_url: '/images/desserts-molino.jpg',
   },
+  'San Pellegrino (50 cl)': {
+    ingredients: '',
+    image_url: '/images/drink-water.jpg',
+  },
+  'Acqua Panna (50 cl)': {
+    ingredients: '',
+    image_url: '/images/drink-water.jpg',
+  },
+  'Coca-Cola / Coca-Cola Zero (33 cl)': {
+    ingredients: '',
+    image_url: '/images/drink-cola.jpg',
+  },
+  'Birra Moretti (33 cl)': {
+    ingredients: '',
+    image_url: '/images/drink-moretti.jpg',
+  },
 };
 
 function backfillMenuMetadata(db: Database.Database) {
