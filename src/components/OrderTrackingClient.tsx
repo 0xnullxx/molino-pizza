@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { OrderItem, OrderStatus, OrderType } from '@/lib/types';
 import { MolinoLogo } from './MolinoLogo';
+import { PizzaOrderAnimation } from './PizzaOrderAnimation';
 
 interface TrackedOrder {
   order_code: string;
@@ -27,35 +28,39 @@ interface TrackedOrder {
   created_at: string;
 }
 
-const STEPS: Array<{ key: OrderStatus; label: string; desc: string }> = [
-  { key: 'pending', label: 'Commande reçue', desc: 'Transmise en cuisine' },
-  { key: 'preparing', label: 'Au four', desc: 'Votre pizza est en préparation' },
-  { key: 'ready', label: 'Prête !', desc: 'Disponible au comptoir / en route' },
-  { key: 'completed', label: 'Remise', desc: 'Bon appétit !' },
+const STEPS: Array<{ key: OrderStatus; label: string }> = [
+  { key: 'pending', label: 'Préparation' },
+  { key: 'preparing', label: 'Au four' },
+  { key: 'ready', label: 'Prête !' },
+  { key: 'completed', label: 'Remise' },
 ];
 
 function formatPrice(v: number) {
   return v.toFixed(2).replace('.', ',') + ' €';
 }
 
-function formatWaNumber(raw: string): string {
-  const digits = raw.replace(/\D/g, '');
-  if (digits.startsWith('0') && digits.length === 10) return `33${digits.slice(1)}`;
-  return digits;
-}
-
 export function OrderTrackingClient({
   code,
   initialOrder,
   prepTime,
-  whatsappPhone,
 }: {
   code: string;
   initialOrder: TrackedOrder | null;
   prepTime: number;
-  whatsappPhone: string;
+  whatsappPhone?: string;
 }) {
   const [order, setOrder] = useState<TrackedOrder | null>(initialOrder);
+  const [demoStatus, setDemoStatus] = useState<OrderStatus | null>(null);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('demo') === '1') {
+        setIsDemoMode(true);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (!order || order.status === 'completed' || order.status === 'cancelled') return;
@@ -67,7 +72,7 @@ export function OrderTrackingClient({
           if (data.order) setOrder(data.order);
         }
       } catch {
-        // ignore transient network errors
+        // ignore transient errors
       }
     }, 8000);
     return () => clearInterval(id);
@@ -93,12 +98,13 @@ export function OrderTrackingClient({
     );
   }
 
-  const currentIdx = STEPS.findIndex((s) => s.key === order.status);
+  const activeStatus = demoStatus ?? order.status;
+  const currentIdx = STEPS.findIndex((s) => s.key === activeStatus);
 
   return (
     <div className="min-h-dvh bg-[#faf6f0] px-4 py-8 text-[#1f1714] sm:py-12 print:bg-white print:py-0">
       <div className="mx-auto max-w-xl">
-        <div className="mb-6 flex items-center justify-between print:hidden">
+        <div className="mb-5 flex items-center justify-between print:hidden">
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#665850] hover:text-[#1a1412]"
@@ -110,12 +116,12 @@ export function OrderTrackingClient({
           </span>
         </div>
 
-        <div className="overflow-hidden rounded-3xl border border-[#e5d8c8] bg-white shadow-sm print:border-0 print:shadow-none">
+        <div className="overflow-hidden rounded-3xl border border-[#e5d8c8] bg-white shadow-md print:border-0 print:shadow-none">
           {/* Receipt Header */}
-          <div className="bg-[#1a1412] px-6 py-6 text-[#faf6f0] print:bg-white print:text-black">
+          <div className="border-b border-white/10 bg-[#1a1412] px-6 py-5 text-[#faf6f0] print:bg-white print:text-black">
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <MolinoLogo size={46} />
+                <MolinoLogo size={44} />
                 <div>
                   <p className="font-editorial text-2xl font-bold leading-none">Molino Pizza</p>
                   <p className="mt-1 text-xs text-[#c7b9ac] print:text-neutral-600">
@@ -130,13 +136,35 @@ export function OrderTrackingClient({
             </div>
           </div>
 
-          {/* Live Status Stepper */}
-          <div className="border-b border-[#efe6db] px-6 py-6">
-            {order.status === 'cancelled' ? (
-              <div className="rounded-2xl bg-rose-50 p-4 text-center text-sm font-semibold text-rose-800">
-                Cette commande a été annulée. Appelez le 09 53 64 87 54 pour toute question.
-              </div>
-            ) : (
+          {/* Animated Kitchen Scene */}
+          <div className="print:hidden">
+            <PizzaOrderAnimation status={activeStatus} orderType={order.order_type} />
+          </div>
+
+          {/* Optional demo stage switcher (?demo=1) */}
+          {isDemoMode && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5 border-b border-[#efe6db] bg-[#faf6f0] px-4 py-2.5 print:hidden">
+              <span className="mr-1 text-[11px] font-semibold text-[#665850]">Démo :</span>
+              {STEPS.map((s) => (
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => setDemoStatus(s.key)}
+                  className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                    activeStatus === s.key
+                      ? 'bg-[#b93824] text-white'
+                      : 'border border-[#dfd1c0] bg-white text-[#4a3e37]'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Compact Progress Bar */}
+          <div className="border-b border-[#efe6db] px-6 py-5">
+            {activeStatus !== 'cancelled' && (
               <div className="grid grid-cols-4 gap-2">
                 {STEPS.map((step, idx) => {
                   const done = idx <= currentIdx;
@@ -144,7 +172,7 @@ export function OrderTrackingClient({
                   return (
                     <div key={step.key} className="text-center">
                       <div
-                        className={`mx-auto flex h-9 w-9 items-center justify-center rounded-full border text-xs font-bold transition-colors ${
+                        className={`mx-auto flex h-8 w-8 items-center justify-center rounded-full border text-xs font-bold transition-colors ${
                           done
                             ? 'border-[#35543b] bg-[#35543b] text-white'
                             : 'border-[#dfd1c0] bg-[#faf6f0] text-[#9b8c80]'
@@ -159,7 +187,7 @@ export function OrderTrackingClient({
                         )}
                       </div>
                       <p
-                        className={`mt-2 text-xs font-semibold ${
+                        className={`mt-1.5 text-xs font-semibold ${
                           done ? 'text-[#1a1412]' : 'text-[#8c7b6f]'
                         }`}
                       >
@@ -171,7 +199,7 @@ export function OrderTrackingClient({
               </div>
             )}
 
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-xs text-[#5c4f47]">
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-xs text-[#5c4f47]">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#faf6f0] px-3 py-1 font-medium">
                 {order.order_type === 'delivery' ? (
                   <>
@@ -240,7 +268,6 @@ export function OrderTrackingClient({
               Règlement sur place ou à la livraison (CB / Espèces)
             </p>
 
-            {/* Print / PDF Button */}
             <div className="mt-6 print:hidden">
               <button
                 type="button"

@@ -35,6 +35,125 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Order tracking custom kitchen animations */
+@keyframes molino-dough-stretch {
+  0%, 100% { transform: scale(0.95); }
+  50% { transform: scale(1.03); }
+}
+
+@keyframes molino-drop-in {
+  0% { opacity: 0; transform: translateY(-22px) scale(0.8); }
+  25%, 85% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(0) scale(0.95); }
+}
+
+@keyframes molino-sauce-spread {
+  0%, 10% { opacity: 0; transform: scale(0.25); }
+  35%, 85% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.98); }
+}
+
+@keyframes molino-flame {
+  0%, 100% { transform: scaleY(1) skewX(-2deg); opacity: 0.92; }
+  35% { transform: scaleY(1.16) skewX(3deg); opacity: 1; }
+  70% { transform: scaleY(0.92) skewX(-3deg); opacity: 0.85; }
+}
+
+@keyframes molino-glow {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.9; }
+}
+
+@keyframes molino-ember {
+  0% { transform: translateY(0) translateX(0) scale(1); opacity: 0; }
+  20% { opacity: 0.95; }
+  100% { transform: translateY(-48px) translateX(10px) scale(0.3); opacity: 0; }
+}
+
+@keyframes molino-steam {
+  0% { transform: translateY(8px) scaleX(0.9); opacity: 0; }
+  35% { opacity: 0.7; }
+  100% { transform: translateY(-34px) scaleX(1.15); opacity: 0; }
+}
+
+@keyframes molino-peel-slide {
+  0%, 100% { transform: translateX(0px); }
+  50% { transform: translateX(7px); }
+}
+
+@keyframes molino-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+
+.anim-dough {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: molino-dough-stretch 4.8s ease-in-out infinite;
+}
+
+.anim-sauce {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: molino-sauce-spread 4.8s ease-in-out infinite;
+}
+
+.anim-drop-1 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: molino-drop-in 4.8s cubic-bezier(0.22, 1, 0.36, 1) 0.55s infinite both;
+}
+
+.anim-drop-2 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: molino-drop-in 4.8s cubic-bezier(0.22, 1, 0.36, 1) 1.05s infinite both;
+}
+
+.anim-drop-3 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: molino-drop-in 4.8s cubic-bezier(0.22, 1, 0.36, 1) 1.5s infinite both;
+}
+
+.anim-flame-1 {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: molino-flame 1.15s ease-in-out infinite;
+}
+
+.anim-flame-2 {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: molino-flame 0.9s ease-in-out 0.25s infinite;
+}
+
+.anim-flame-3 {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: molino-flame 1.35s ease-in-out 0.45s infinite;
+}
+
+.anim-glow {
+  animation: molino-glow 1.8s ease-in-out infinite;
+}
+
+.anim-ember-1 { animation: molino-ember 2.2s ease-out infinite; }
+.anim-ember-2 { animation: molino-ember 2.6s ease-out 0.7s infinite; }
+.anim-ember-3 { animation: molino-ember 1.9s ease-out 1.3s infinite; }
+
+.anim-steam-1 { animation: molino-steam 2.4s ease-out infinite; }
+.anim-steam-2 { animation: molino-steam 2.4s ease-out 0.8s infinite; }
+.anim-steam-3 { animation: molino-steam 2.4s ease-out 1.6s infinite; }
+
+.anim-peel {
+  animation: molino-peel-slide 2.8s ease-in-out infinite;
+}
+
+.anim-float {
+  animation: molino-float 3s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
