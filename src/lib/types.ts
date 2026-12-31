@@ -74,8 +74,18 @@ export interface Reservation {
   date: string;
   time: string;
   guests: number;
+  table_number: number | null;
   notes: string;
   status: ReservationStatus;
+  created_at: string;
+}
+
+export interface CustomerAccount {
+  id: number;
+  email: string;
+  name: string;
+  phone: string;
+  default_address: string;
   created_at: string;
 }
 

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { updateReservationStatus } from '@/lib/db';
+import { assignReservationTable, updateReservationStatus } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/auth';
 import type { ReservationStatus } from '@/lib/types';
 import { sendReservationStatusEmail } from '@/lib/email';
@@ -18,10 +18,18 @@ export async function PATCH(
     }
     const { id } = await context.params;
     const body = await request.json();
+
+    if (body.table_number !== undefined && !body.status) {
+      const val = body.table_number === null || body.table_number === '' ? null : Number(body.table_number);
+      const updated = assignReservationTable(Number(id), val);
+      if (!updated) return NextResponse.json({ error: 'Réservation introuvable' }, { status: 404 });
+      return NextResponse.json({ reservation: updated });
+    }
+
     if (!VALID_STATUSES.includes(body.status)) {
       return NextResponse.json({ error: 'Statut invalide' }, { status: 400 });
     }
-    const reservation = updateReservationStatus(Number(id), body.status);
+    const reservation = updateReservationStatus(Number(id), body.status, body.table_number);
     if (!reservation) {
       return NextResponse.json({ error: 'Réservation introuvable' }, { status: 404 });
     }

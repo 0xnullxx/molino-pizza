@@ -34,6 +34,8 @@ import {
   Send,
   Award,
   Printer,
+  BarChart3,
+  Download,
 } from 'lucide-react';
 import type {
   InventoryItem,
@@ -62,7 +64,23 @@ interface AdminDashboardProps {
   initialSettings: StoreSettings;
 }
 
-type TabKey = 'orders' | 'reservations' | 'inventory' | 'marketing' | 'menu' | 'settings';
+type TabKey = 'orders' | 'reservations' | 'inventory' | 'marketing' | 'accounting' | 'menu' | 'settings';
+
+interface AccountingStats {
+  ordersCount: number;
+  cancelledCount: number;
+  revToday: number;
+  rev7d: number;
+  rev30d: number;
+  revTotal: number;
+  htTotal: number;
+  tvaTotal: number;
+  avgBasket: number;
+  totalDiscount: number;
+  pickupCount: number;
+  deliveryCount: number;
+  topItems: Array<{ name: string; qty: number; revenue: number }>;
+}
 
 const ORDER_STATUS_META: Record<OrderStatus, { label: string; badge: string }> = {
   pending: { label: 'Nouvelle', badge: 'bg-[#b93824]/15 text-[#942919] border-[#b93824]/30' },
@@ -139,6 +157,7 @@ export function AdminDashboard({
   const [tgSubsCount, setTgSubsCount] = useState<number>(telegramSubscribersCount);
   const [tgBroadcastMsg, setTgBroadcastMsg] = useState('');
   const [newPromo, setNewPromo] = useState({ code: '', discount_percent: '10', min_order: '15' });
+  const [accounting, setAccounting] = useState<AccountingStats | null>(null);
   const [settings, setSettings] = useState<StoreSettings>(initialSettings);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState('');
@@ -170,26 +189,28 @@ export function AdminDashboard({
   const fetchAll = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [ordRes, resRes, menuRes, invRes, promoRes, loyRes, setRes] = await Promise.all([
+      const [ordRes, resRes, menuRes, invRes, promoRes, loyRes, accRes, setRes] = await Promise.all([
         fetch('/api/orders'),
         fetch('/api/reservations'),
         fetch('/api/menu?all=1'),
         fetch('/api/inventory'),
         fetch('/api/promos'),
         fetch('/api/loyalty'),
+        fetch('/api/admin/accounting'),
         fetch('/api/settings'),
       ]);
       if (ordRes.status === 401) {
         setAuthenticated(false);
         return;
       }
-      const [ordData, resData, menuData, invData, promoData, loyData, setData] = await Promise.all([
+      const [ordData, resData, menuData, invData, promoData, loyData, accData, setData] = await Promise.all([
         ordRes.json(),
         resRes.json(),
         menuRes.json(),
         invRes.json(),
         promoRes.json(),
         loyRes.json(),
+        accRes.json(),
         setRes.json(),
       ]);
       const nextOrders: Order[] = ordData.orders || [];
@@ -205,6 +226,7 @@ export function AdminDashboard({
       setInventory(invData.items || []);
       setPromos(promoData.promos || []);
       setLoyalty(loyData.accounts || []);
+      setAccounting(accData || null);
       if (setData.settings) setSettings(setData.settings);
     } finally {
       setRefreshing(false);
@@ -213,6 +235,12 @@ export function AdminDashboard({
 
   useEffect(() => {
     if (!authenticated) return;
+    void fetch('/api/admin/accounting')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setAccounting(d);
+      })
+      .catch(() => {});
     const interval = setInterval(() => {
       void fetchAll();
     }, 10000);
@@ -272,6 +300,19 @@ export function AdminDashboard({
       const { reservation } = await res.json();
       setReservations((prev) => prev.map((r) => (r.id === id ? reservation : r)));
       showToast(`Réservation ${reservation.reservation_code} → ${RES_STATUS_META[status].label}`);
+    }
+  }
+
+  async function setReservationTable(id: number, tableNumber: number | null) {
+    const res = await fetch(`/api/reservations/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ table_number: tableNumber }),
+    });
+    if (res.ok) {
+      const { reservation } = await res.json();
+      setReservations((prev) => prev.map((r) => (r.id === id ? reservation : r)));
+      showToast(tableNumber ? `Assignée à la Table ${tableNumber}` : 'Table libérée');
     }
   }
 
@@ -667,6 +708,7 @@ export function AdminDashboard({
               alert: lowStockItems.length > 0,
             },
             { key: 'marketing' as TabKey, label: 'Promos & Fidélité', icon: Tag },
+            { key: 'accounting' as TabKey, label: 'Compta & Stats', icon: BarChart3 },
             { key: 'menu' as TabKey, label: 'La Carte', icon: UtensilsCrossed, count: menu.length },
             { key: 'settings' as TabKey, label: 'Service & Notifs', icon: Settings },
           ].map((item) => {
@@ -894,9 +936,43 @@ export function AdminDashboard({
           </section>
         )}
 
-        {/* TAB 2: RESERVATIONS */}
+        {/* TAB 2: RESERVATIONS + FLOOR PLAN (12 TABLES) */}
         {tab === 'reservations' && (
-          <section className="mt-6 space-y-3">
+          <section className="mt-6 space-y-5">
+            {/* Floor Plan Overview */}
+            <div className="rounded-2xl border border-[#e5d8c8] bg-white p-5">
+              <div className="flex items-center justify-between">
+                <h2 className="font-editorial text-2xl font-semibold text-[#1a1412]">
+                  Plan de salle (12 tables)
+                </h2>
+                <span className="text-xs text-[#665850]">
+                  Vert = libre · Ambre = réservée · Bleu = installés
+                </span>
+              </div>
+              <div className="mt-4 grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-6">
+                {Array.from({ length: 12 }, (_, i) => i + 1).map((tNum) => {
+                  const assigned = reservations.find(
+                    (r) =>
+                      r.table_number === tNum &&
+                      ['pending', 'confirmed', 'seated'].includes(r.status)
+                  );
+                  const cls = !assigned
+                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                    : assigned.status === 'seated'
+                      ? 'border-sky-300 bg-sky-100 text-sky-950'
+                      : 'border-amber-300 bg-amber-100 text-amber-950';
+                  return (
+                    <div key={tNum} className={`rounded-xl border p-2.5 text-center ${cls}`}>
+                      <p className="text-xs font-bold">Table {tNum}</p>
+                      <p className="mt-0.5 truncate text-[11px]">
+                        {assigned ? `${assigned.customer_name} (${assigned.time})` : 'Libre'}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             {reservations.length === 0 ? (
               <div className="rounded-2xl border border-[#e5d8c8] bg-white p-12 text-center text-sm text-[#665850]">
                 Aucune réservation enregistrée pour le moment.
@@ -934,6 +1010,24 @@ export function AdminDashboard({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={res.table_number ?? ''}
+                        onChange={(e) =>
+                          void setReservationTable(
+                            res.id,
+                            e.target.value ? Number(e.target.value) : null
+                          )
+                        }
+                        aria-label={`Assigner table pour ${res.customer_name}`}
+                        className="min-h-[36px] rounded-full border border-[#dfd1c0] bg-[#faf6f0] px-3 text-xs font-semibold text-[#1a1412]"
+                      >
+                        <option value="">Table…</option>
+                        {Array.from({ length: 12 }, (_, i) => i + 1).map((t) => (
+                          <option key={t} value={t}>
+                            Table {t}
+                          </option>
+                        ))}
+                      </select>
                       {res.customer_email && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#ebf3ec] px-2.5 py-1 text-[11px] font-semibold text-[#35543b]">
                           <Mail className="h-3 w-3" /> Mail auto
@@ -1296,6 +1390,135 @@ export function AdminDashboard({
                 </form>
               </div>
             </div>
+          </section>
+        )}
+
+        {/* TAB: ACCOUNTING & STATS */}
+        {tab === 'accounting' && (
+          <section className="mt-6 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e5d8c8] bg-white p-5">
+              <div>
+                <h2 className="font-editorial text-2xl font-semibold text-[#1a1412]">
+                  Comptabilité & Chiffre d’affaires
+                </h2>
+                <p className="text-xs text-[#665850]">
+                  Ventilation automatique HT / TVA 10 % (restauration) et export Excel France (.csv).
+                </p>
+              </div>
+              <a
+                href="/api/admin/accounting?format=csv"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#35543b] px-5 text-xs font-semibold text-white hover:bg-[#27402c]"
+              >
+                <Download className="h-4 w-4" /> Exporter CSV Comptable (Excel)
+              </a>
+            </div>
+
+            {accounting && (
+              <>
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  <div className="rounded-2xl border border-[#e5d8c8] bg-white p-4">
+                    <p className="text-xs text-[#665850]">CA Aujourd’hui (TTC)</p>
+                    <p className="mt-1 text-2xl font-bold tabular-nums text-[#b93824]">
+                      {formatPrice(accounting.revToday)}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-[#e5d8c8] bg-white p-4">
+                    <p className="text-xs text-[#665850]">CA 7 derniers jours</p>
+                    <p className="mt-1 text-2xl font-bold tabular-nums text-[#1a1412]">
+                      {formatPrice(accounting.rev7d)}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-[#e5d8c8] bg-white p-4">
+                    <p className="text-xs text-[#665850]">CA 30 derniers jours</p>
+                    <p className="mt-1 text-2xl font-bold tabular-nums text-[#1a1412]">
+                      {formatPrice(accounting.rev30d)}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-[#e5d8c8] bg-white p-4">
+                    <p className="text-xs text-[#665850]">Panier moyen</p>
+                    <p className="mt-1 text-2xl font-bold tabular-nums text-[#35543b]">
+                      {formatPrice(accounting.avgBasket)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid gap-6 lg:grid-cols-12">
+                  {/* Fiscal Summary */}
+                  <div className="rounded-2xl border border-[#e5d8c8] bg-white p-5 lg:col-span-5">
+                    <h3 className="font-editorial text-2xl font-semibold text-[#1a1412]">
+                      Récapitulatif fiscal (Cumul)
+                    </h3>
+                    <dl className="mt-4 space-y-2.5 text-sm">
+                      <div className="flex justify-between border-b border-[#f0e7dc] pb-2">
+                        <dt className="text-[#665850]">Commandes validées</dt>
+                        <dd className="font-bold tabular-nums">{accounting.ordersCount}</dd>
+                      </div>
+                      <div className="flex justify-between border-b border-[#f0e7dc] pb-2">
+                        <dt className="text-[#665850]">À emporter / Livraison</dt>
+                        <dd className="font-semibold tabular-nums">
+                          {accounting.pickupCount} / {accounting.deliveryCount}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between border-b border-[#f0e7dc] pb-2">
+                        <dt className="text-[#665850]">Total remises promos</dt>
+                        <dd className="font-semibold tabular-nums text-[#b93824]">
+                          -{formatPrice(accounting.totalDiscount)}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between border-b border-[#f0e7dc] pb-2">
+                        <dt className="text-[#665850]">Total HT estimé</dt>
+                        <dd className="font-bold tabular-nums">{formatPrice(accounting.htTotal)}</dd>
+                      </div>
+                      <div className="flex justify-between border-b border-[#f0e7dc] pb-2">
+                        <dt className="text-[#665850]">TVA collectée (10 %)</dt>
+                        <dd className="font-bold tabular-nums">{formatPrice(accounting.tvaTotal)}</dd>
+                      </div>
+                      <div className="flex justify-between pt-1 text-base font-bold">
+                        <dt>Total TTC</dt>
+                        <dd className="tabular-nums text-[#b93824]">
+                          {formatPrice(accounting.revTotal)}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  {/* Top Selling Dishes */}
+                  <div className="rounded-2xl border border-[#e5d8c8] bg-white p-5 lg:col-span-7">
+                    <h3 className="font-editorial text-2xl font-semibold text-[#1a1412]">
+                      Top plats les plus vendus
+                    </h3>
+                    {accounting.topItems.length === 0 ? (
+                      <p className="mt-4 text-xs text-[#665850]">
+                        Les statistiques apparaîtront dès les premières commandes.
+                      </p>
+                    ) : (
+                      <div className="mt-4 space-y-3">
+                        {accounting.topItems.map((item) => {
+                          const maxQty = accounting.topItems[0]?.qty || 1;
+                          const pct = Math.max(8, Math.round((item.qty / maxQty) * 100));
+                          return (
+                            <div key={item.name}>
+                              <div className="flex justify-between text-sm">
+                                <span className="font-semibold text-[#1a1412]">{item.name}</span>
+                                <span className="text-xs font-bold tabular-nums text-[#5c4f47]">
+                                  {item.qty} vendus · {formatPrice(item.revenue)}
+                                </span>
+                              </div>
+                              <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-[#f4ece1]">
+                                <div
+                                  className="h-full rounded-full bg-[#b93824]"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </section>
         )}
 

@@ -34,8 +34,11 @@ import {
   CreditCard,
   Send,
   Quote,
+  User,
+  PartyPopper,
 } from 'lucide-react';
 import type {
+  CustomerAccount,
   LoyaltyAccount,
   MenuCategory,
   MenuItem,
@@ -62,6 +65,7 @@ interface StorefrontClientProps {
   settings: StoreSettings;
   stripeEnabled?: boolean;
   telegramBotUsername?: string;
+  initialCustomer?: CustomerAccount | null;
 }
 
 interface CartLine {
@@ -149,6 +153,7 @@ export function StorefrontClient({
   settings,
   stripeEnabled = false,
   telegramBotUsername = '',
+  initialCustomer = null,
 }: StorefrontClientProps) {
   const [selectedCategory, setSelectedCategory] = useState<'all' | MenuCategory>('all');
   const [vegOnly, setVegOnly] = useState(false);
@@ -172,10 +177,10 @@ export function StorefrontClient({
   const [cartOpen, setCartOpen] = useState(false);
   const [orderType, setOrderType] = useState<'pickup' | 'delivery'>('pickup');
   const [orderForm, setOrderForm] = useState({
-    customer_name: '',
-    customer_phone: '',
-    customer_email: '',
-    delivery_address: '',
+    customer_name: initialCustomer?.name || '',
+    customer_phone: initialCustomer?.phone || '',
+    customer_email: initialCustomer?.email || '',
+    delivery_address: initialCustomer?.default_address || '',
     requested_time: 'Dès que possible',
     notes: '',
   });
@@ -199,9 +204,9 @@ export function StorefrontClient({
 
   // Reservation state
   const [resForm, setResForm] = useState({
-    customer_name: '',
-    customer_phone: '',
-    customer_email: '',
+    customer_name: initialCustomer?.name || '',
+    customer_phone: initialCustomer?.phone || '',
+    customer_email: initialCustomer?.email || '',
     date: getTodayIso(),
     time: '20:00',
     guests: 2,
@@ -210,6 +215,54 @@ export function StorefrontClient({
   const [resLoading, setResLoading] = useState(false);
   const [resError, setResError] = useState('');
   const [confirmedRes, setConfirmedRes] = useState<Reservation | null>(null);
+
+  // Events / Catering form state
+  const [eventForm, setEventForm] = useState({
+    name: initialCustomer?.name || '',
+    phone: initialCustomer?.phone || '',
+    email: initialCustomer?.email || '',
+    date: getTodayIso(),
+    pizzas: 20,
+    details: '',
+  });
+  const [eventSent, setEventSent] = useState(false);
+  const [eventLoading, setEventLoading] = useState(false);
+
+  async function submitEventRequest(e: React.FormEvent) {
+    e.preventDefault();
+    setEventLoading(true);
+    try {
+      const res = await fetch('/api/events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(eventForm),
+      });
+      if (res.ok) {
+        setEventSent(true);
+      }
+    } finally {
+      setEventLoading(false);
+    }
+  }
+
+  // Upsell items (dessert & drink suggestions)
+  const upsellItems = useMemo(() => {
+    const hasDessert = cartLines.some((l) => l.item.category === 'desserts');
+    const hasDrink = cartLines.some((l) => l.item.category === 'boissons');
+    if (hasDessert && hasDrink) return [];
+    const list: MenuItem[] = [];
+    if (!hasDessert) {
+      const tira = initialMenu.find((m) => m.name.toLowerCase().includes('tiramisu'));
+      const can = initialMenu.find((m) => m.name.toLowerCase().includes('cannoli'));
+      if (tira) list.push(tira);
+      if (can) list.push(can);
+    }
+    if (!hasDrink) {
+      const sp = initialMenu.find((m) => m.name.toLowerCase().includes('san pellegrino'));
+      if (sp) list.push(sp);
+    }
+    return list.slice(0, 3);
+  }, [cartLines, initialMenu]);
 
   const filteredMenu = useMemo(() => {
     return initialMenu.filter((item) => {
@@ -502,9 +555,17 @@ export function StorefrontClient({
           </nav>
 
           <div className="flex items-center gap-2.5">
+            <Link
+              href="/compte"
+              className="hidden items-center gap-1.5 rounded-full border border-[#d8c8b6] bg-white px-3.5 py-2 text-xs font-semibold text-[#221916] transition-colors hover:border-[#b93824] hover:text-[#b93824] sm:inline-flex"
+            >
+              <User className="h-3.5 w-3.5 text-[#b93824]" />
+              <span>{initialCustomer ? initialCustomer.name.split(' ')[0] : 'Fidélité'}</span>
+            </Link>
+
             <a
               href="tel:0953648754"
-              className="hidden items-center gap-2 rounded-full border border-[#d8c8b6] px-3.5 py-2 text-sm font-medium text-[#221916] transition-colors hover:border-[#b93824] hover:text-[#b93824] sm:inline-flex"
+              className="hidden items-center gap-2 rounded-full border border-[#d8c8b6] px-3.5 py-2 text-sm font-medium text-[#221916] transition-colors hover:border-[#b93824] hover:text-[#b93824] lg:inline-flex"
             >
               <Phone className="h-4 w-4" />
               <span className="tabular-nums">09 53 64 87 54</span>
@@ -551,6 +612,9 @@ export function StorefrontClient({
               <a href="#infos" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
                 Accès & Horaires
               </a>
+              <Link href="/compte" onClick={() => setMobileMenuOpen(false)} className="py-1.5 font-semibold text-[#35543b]">
+                {initialCustomer ? `Mon compte (${initialCustomer.name})` : 'Club Fidélité (10ᵉ offerte)'}
+              </Link>
               <a href="tel:0953648754" className="mt-1 inline-flex items-center gap-2 text-[#b93824]">
                 <Phone className="h-4 w-4" /> 09 53 64 87 54
               </a>
@@ -1182,6 +1246,88 @@ export function StorefrontClient({
         </div>
       </section>
 
+      {/* Grandes Commandes & Événements */}
+      <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
+        <div className="grid items-center gap-8 rounded-3xl bg-[#1a1412] p-6 text-[#faf6f0] sm:p-10 lg:grid-cols-12">
+          <div className="lg:col-span-5">
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-[#e5a862]">
+              <PartyPopper className="h-4 w-4" /> Événements & Bureaux · Paris 17e
+            </p>
+            <h2 className="font-editorial mt-2 text-4xl font-semibold leading-tight">
+              Anniversaire, soirée d’équipe ou grande tablée ?
+            </h2>
+            <p className="mt-3 text-sm leading-relaxed text-[#d7cbc0]">
+              De 10 à 50 pizzas préparées sur-mesure à l’heure de votre choix avec tarif dégressif.
+              Votre demande arrive instantanément chez le pizzaiolo.
+            </p>
+          </div>
+          <div className="lg:col-span-7">
+            {eventSent ? (
+              <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/50 p-6 text-center">
+                <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-400" />
+                <p className="font-editorial mt-2 text-2xl font-semibold">
+                  Demande transmise au pizzaiolo !
+                </p>
+                <p className="mt-1 text-xs text-[#d7cbc0]">
+                  Nous vous rappelons rapidement pour confirmer le menu et le tarif.
+                </p>
+              </div>
+            ) : (
+              <form onSubmit={submitEventRequest} className="grid gap-3 sm:grid-cols-2">
+                <input
+                  type="text"
+                  required
+                  placeholder="Nom / Entreprise *"
+                  value={eventForm.name}
+                  onChange={(e) => setEventForm({ ...eventForm, name: e.target.value })}
+                  className="min-h-[44px] rounded-xl border border-white/15 bg-white/10 px-3.5 text-sm text-white placeholder:text-[#b8a99c]"
+                />
+                <input
+                  type="tel"
+                  required
+                  placeholder="Téléphone *"
+                  value={eventForm.phone}
+                  onChange={(e) => setEventForm({ ...eventForm, phone: e.target.value })}
+                  className="min-h-[44px] rounded-xl border border-white/15 bg-white/10 px-3.5 text-sm text-white placeholder:text-[#b8a99c]"
+                />
+                <input
+                  type="date"
+                  required
+                  min={getTodayIso()}
+                  value={eventForm.date}
+                  onChange={(e) => setEventForm({ ...eventForm, date: e.target.value })}
+                  className="min-h-[44px] rounded-xl border border-white/15 bg-white/10 px-3.5 text-sm text-white"
+                />
+                <input
+                  type="number"
+                  min={10}
+                  max={100}
+                  required
+                  placeholder="Nb de pizzas (ex. 20)"
+                  value={eventForm.pizzas}
+                  onChange={(e) => setEventForm({ ...eventForm, pizzas: Number(e.target.value) })}
+                  className="min-h-[44px] rounded-xl border border-white/15 bg-white/10 px-3.5 text-sm text-white"
+                />
+                <input
+                  type="text"
+                  placeholder="Précisions (horaire, végétariennes, livraison…)"
+                  value={eventForm.details}
+                  onChange={(e) => setEventForm({ ...eventForm, details: e.target.value })}
+                  className="min-h-[44px] rounded-xl border border-white/15 bg-white/10 px-3.5 text-sm text-white placeholder:text-[#b8a99c] sm:col-span-2"
+                />
+                <button
+                  type="submit"
+                  disabled={eventLoading}
+                  className="min-h-[46px] cursor-pointer rounded-full bg-[#b93824] px-6 text-sm font-semibold text-white hover:bg-[#cf422c] sm:col-span-2"
+                >
+                  {eventLoading ? 'Envoi…' : 'Demander un devis rapide'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      </section>
+
       {/* Infos & Google Maps */}
       <section id="infos" className="border-t border-[#e5d8c8] bg-[#f4ece1]/60 py-16">
         <div className="mx-auto grid max-w-6xl gap-8 px-4 sm:px-6 lg:grid-cols-12">
@@ -1692,6 +1838,35 @@ export function StorefrontClient({
                     })}
                   </ul>
 
+                  {/* Smart Upsell Suggestions */}
+                  {upsellItems.length > 0 && (
+                    <div className="rounded-2xl border border-[#e5d8c8] bg-[#f4ece1]/80 p-3.5">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#8c5a23]">
+                        Complétez votre repas en 1 clic
+                      </p>
+                      <div className="mt-2 space-y-2">
+                        {upsellItems.map((u) => (
+                          <div
+                            key={u.id}
+                            className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs"
+                          >
+                            <span className="font-semibold text-[#1a1412]">
+                              {u.name}{' '}
+                              <span className="text-[#b93824]">({formatPrice(u.price)})</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => addLineToCart(u)}
+                              className="cursor-pointer rounded-full bg-[#1a1412] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#b93824]"
+                            >
+                              + Ajouter
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#e5d8c8] bg-white p-1.5">
                     <button
                       type="button"
@@ -1771,13 +1946,13 @@ export function StorefrontClient({
                     {orderType === 'delivery' && (
                       <div>
                         <label htmlFor="ord-addr" className="mb-1 block text-xs font-semibold text-[#5c4f47]">
-                          Adresse de livraison (Paris 17e) *
+                          Adresse de livraison (Paris 17e / 18e / 8e / Clichy / Levallois) *
                         </label>
                         <input
                           id="ord-addr"
                           type="text"
                           required
-                          placeholder="Numéro, rue, étage / digicode"
+                          placeholder="Numéro, rue, code postal, étage / digicode"
                           value={orderForm.delivery_address}
                           onChange={(e) =>
                             setOrderForm({ ...orderForm, delivery_address: e.target.value })

@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 import type {
+  CustomerAccount,
   InventoryItem,
   LoyaltyAccount,
   MenuItem,
@@ -97,6 +98,16 @@ function ensureDb(): Database.Database {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS customers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      default_address TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS orders (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       order_code TEXT NOT NULL UNIQUE,
@@ -146,6 +157,7 @@ function ensureDb(): Database.Database {
   safeAlter(db, `ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'onsite'`);
   safeAlter(db, `ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'unpaid'`);
   safeAlter(db, `ALTER TABLE orders ADD COLUMN telegram_chat_id TEXT NOT NULL DEFAULT ''`);
+  safeAlter(db, `ALTER TABLE reservations ADD COLUMN table_number INTEGER`);
 
   seedMenuIfEmpty(db);
   seedFormulesIfMissing(db);
@@ -1118,10 +1130,84 @@ export function listReservations(limit = 100): Reservation[] {
     .all(limit) as Reservation[];
 }
 
-export function updateReservationStatus(id: number, status: Reservation['status']): Reservation | null {
+export function updateReservationStatus(
+  id: number,
+  status: Reservation['status'],
+  tableNumber?: number | null
+): Reservation | null {
   const db = ensureDb();
-  db.prepare('UPDATE reservations SET status = ? WHERE id = ?').run(status, id);
+  if (tableNumber !== undefined) {
+    db.prepare('UPDATE reservations SET status = ?, table_number = ? WHERE id = ?').run(
+      status,
+      tableNumber,
+      id
+    );
+  } else {
+    db.prepare('UPDATE reservations SET status = ? WHERE id = ?').run(status, id);
+  }
   return (db.prepare('SELECT * FROM reservations WHERE id = ?').get(id) as Reservation) || null;
+}
+
+export function assignReservationTable(id: number, tableNumber: number | null): Reservation | null {
+  const db = ensureDb();
+  db.prepare('UPDATE reservations SET table_number = ? WHERE id = ?').run(tableNumber, id);
+  return (db.prepare('SELECT * FROM reservations WHERE id = ?').get(id) as Reservation) || null;
+}
+
+// Customer Accounts
+export function createCustomer(data: {
+  email: string;
+  password_hash: string;
+  name: string;
+  phone: string;
+  default_address?: string;
+}): CustomerAccount {
+  const db = ensureDb();
+  const cleanEmail = data.email.trim().toLowerCase();
+  const info = db
+    .prepare(
+      `INSERT INTO customers (email, password_hash, name, phone, default_address)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run(
+      cleanEmail,
+      data.password_hash,
+      data.name.trim(),
+      data.phone.trim(),
+      (data.default_address || '').trim()
+    );
+  return getCustomerById(Number(info.lastInsertRowid))!;
+}
+
+export function getCustomerByEmail(email: string): (CustomerAccount & { password_hash: string }) | null {
+  const db = ensureDb();
+  const row = db
+    .prepare('SELECT * FROM customers WHERE LOWER(email) = LOWER(?)')
+    .get(email.trim()) as (CustomerAccount & { password_hash: string }) | undefined;
+  return row || null;
+}
+
+export function getCustomerById(id: number): CustomerAccount | null {
+  const db = ensureDb();
+  const row = db
+    .prepare('SELECT id, email, name, phone, default_address, created_at FROM customers WHERE id = ?')
+    .get(id) as CustomerAccount | undefined;
+  return row || null;
+}
+
+export function listOrdersForCustomer(email: string, phone: string): Order[] {
+  const db = ensureDb();
+  const cleanPhone = normalizePhone(phone);
+  const rows = db
+    .prepare('SELECT * FROM orders ORDER BY id DESC LIMIT 200')
+    .all() as Record<string, unknown>[];
+  return rows
+    .map(hydrateOrder)
+    .filter(
+      (o) =>
+        (email && o.customer_email.toLowerCase() === email.toLowerCase()) ||
+        (cleanPhone && normalizePhone(o.customer_phone) === cleanPhone)
+    );
 }
 
 export function getSettings(): StoreSettings {
