@@ -1,8 +1,7 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import dynamic from 'next/dynamic';
 import {
   ShoppingBag,
   Phone,
@@ -23,10 +22,7 @@ import {
   ExternalLink,
   Truck,
   Store,
-  Menu as MenuIcon,
   SlidersHorizontal,
-  Box,
-  Image as ImageIcon,
   Mail,
   Receipt,
   Tag,
@@ -36,6 +32,8 @@ import {
   Quote,
   User,
   PartyPopper,
+  UtensilsCrossed,
+  Info,
 } from 'lucide-react';
 import type {
   CustomerAccount,
@@ -47,17 +45,7 @@ import type {
   StoreSettings,
   Topping,
 } from '@/lib/types';
-import { TiltCard3D } from './TiltCard3D';
 import { MolinoLogo } from './MolinoLogo';
-
-const Pizza3DScene = dynamic(() => import('./Pizza3DScene').then((m) => m.Pizza3DScene), {
-  ssr: false,
-  loading: () => (
-    <div className="flex h-full w-full items-center justify-center text-xs text-[#d7cbc0]">
-      Chargement de la pizza 3D…
-    </div>
-  ),
-});
 
 interface StorefrontClientProps {
   initialMenu: MenuItem[];
@@ -77,12 +65,21 @@ interface CartLine {
   cooking: string;
 }
 
+type ClientTab = 'carte' | 'reserver' | 'evenements' | 'maison';
+
+const CLIENT_TABS: Array<{ key: ClientTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { key: 'carte', label: 'La Carte', icon: UtensilsCrossed },
+  { key: 'reserver', label: 'Réserver', icon: Calendar },
+  { key: 'evenements', label: 'Événements', icon: PartyPopper },
+  { key: 'maison', label: 'La Maison & Infos', icon: Info },
+];
+
 const CATEGORY_LABELS: Record<'all' | MenuCategory, string> = {
-  all: 'Toute la carte',
+  all: 'Tout',
   formules: 'Formules',
-  signatures: 'Signatures Molino',
-  classiques: 'Classiques Italiennes',
-  desserts: 'Desserts Maison',
+  signatures: 'Signatures',
+  classiques: 'Classiques',
+  desserts: 'Desserts',
   boissons: 'Boissons',
 };
 
@@ -90,20 +87,17 @@ const GOOGLE_REVIEWS = [
   {
     author: 'Camille D.',
     rating: 5,
-    date: 'Avis Google',
     text: 'Meilleure pizzeria du quartier La Fourche ! La Bresaola Burrata est incroyable, pâte légère et généreuse, et le tiramisu maison vaut le détour.',
   },
   {
     author: 'Thomas M.',
     rating: 5,
-    date: 'Avis Google',
-    text: 'Accueil super chaleureux, pizzas prêtes rapidement et ingrédients vraiment frais. La Honey Pepperoni et les cannoli pistache sont devenus notre rituel du vendredi.',
+    text: 'Accueil super chaleureux, pizzas prêtes rapidement et ingrédients vraiment frais. La Honey Pepperoni et les cannoli pistache sont devenus notre rituel.',
   },
   {
     author: 'Sofia B.',
     rating: 5,
-    date: 'Avis Google',
-    text: 'Un vrai goût d’Italie Rue Sauffroy ! Mention spéciale pour la Quatre Fromages DOP et la burrata ultra crémeuse. Je recommande les yeux fermés.',
+    text: 'Un vrai goût d’Italie Rue Sauffroy ! Mention spéciale pour la Quatre Fromages DOP et la burrata ultra crémeuse.',
   },
 ];
 
@@ -123,17 +117,7 @@ const TIME_SLOTS_ORDER = [
   '23:00',
 ];
 
-const TIME_SLOTS_RES = [
-  '18:30',
-  '19:00',
-  '19:30',
-  '20:00',
-  '20:30',
-  '21:00',
-  '21:30',
-  '22:00',
-  '22:30',
-];
+const TIME_SLOTS_RES = ['18:30', '19:00', '19:30', '20:00', '20:30', '21:00', '21:30', '22:00', '22:30'];
 
 function formatPrice(value: number) {
   return value.toFixed(2).replace('.', ',') + ' €';
@@ -155,10 +139,10 @@ export function StorefrontClient({
   telegramBotUsername = '',
   initialCustomer = null,
 }: StorefrontClientProps) {
+  const [activeTab, setActiveTab] = useState<ClientTab>('carte');
   const [selectedCategory, setSelectedCategory] = useState<'all' | MenuCategory>('all');
   const [vegOnly, setVegOnly] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [heroView, setHeroView] = useState<'3d' | 'photo'>('photo');
+  const contentRef = useRef<HTMLDivElement | null>(null);
 
   // Customization modal state
   const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);
@@ -172,7 +156,7 @@ export function StorefrontClient({
   const [formulaDrinks, setFormulaDrinks] = useState<string[]>([]);
   const [formulaDessert, setFormulaDessert] = useState<string>('Tiramisu Cacao Maison');
 
-  // Cart state (supports customized lines)
+  // Cart state
   const [cartLines, setCartLines] = useState<CartLine[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [orderType, setOrderType] = useState<'pickup' | 'delivery'>('pickup');
@@ -216,7 +200,7 @@ export function StorefrontClient({
   const [resError, setResError] = useState('');
   const [confirmedRes, setConfirmedRes] = useState<Reservation | null>(null);
 
-  // Events / Catering form state
+  // Events form state
   const [eventForm, setEventForm] = useState({
     name: initialCustomer?.name || '',
     phone: initialCustomer?.phone || '',
@@ -228,24 +212,35 @@ export function StorefrontClient({
   const [eventSent, setEventSent] = useState(false);
   const [eventLoading, setEventLoading] = useState(false);
 
-  async function submitEventRequest(e: React.FormEvent) {
-    e.preventDefault();
-    setEventLoading(true);
-    try {
-      const res = await fetch('/api/events', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(eventForm),
-      });
-      if (res.ok) {
-        setEventSent(true);
-      }
-    } finally {
-      setEventLoading(false);
-    }
+  function goToTab(tab: ClientTab) {
+    setActiveTab(tab);
+    contentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  // Upsell items (dessert & drink suggestions)
+  const filteredMenu = useMemo(() => {
+    return initialMenu.filter((item) => {
+      if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
+      if (vegOnly && !item.vegetarian) return false;
+      return true;
+    });
+  }, [initialMenu, selectedCategory, vegOnly]);
+
+  const cartCount = useMemo(() => cartLines.reduce((sum, l) => sum + l.quantity, 0), [cartLines]);
+
+  const cartTotal = useMemo(
+    () =>
+      cartLines.reduce((sum, l) => {
+        const extrasPrice = l.extras.reduce((s, e) => s + e.price, 0);
+        return sum + (l.item.price + extrasPrice) * l.quantity;
+      }, 0),
+    [cartLines]
+  );
+
+  const finalTotal = Math.max(
+    0,
+    Number((cartTotal - (appliedPromo ? (cartTotal * appliedPromo.percent) / 100 : 0)).toFixed(2))
+  );
+
   const upsellItems = useMemo(() => {
     const hasDessert = cartLines.some((l) => l.item.category === 'desserts');
     const hasDrink = cartLines.some((l) => l.item.category === 'boissons');
@@ -263,28 +258,6 @@ export function StorefrontClient({
     }
     return list.slice(0, 3);
   }, [cartLines, initialMenu]);
-
-  const filteredMenu = useMemo(() => {
-    return initialMenu.filter((item) => {
-      if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
-      if (vegOnly && !item.vegetarian) return false;
-      return true;
-    });
-  }, [initialMenu, selectedCategory, vegOnly]);
-
-  const cartCount = useMemo(
-    () => cartLines.reduce((sum, l) => sum + l.quantity, 0),
-    [cartLines]
-  );
-
-  const cartTotal = useMemo(
-    () =>
-      cartLines.reduce((sum, l) => {
-        const extrasPrice = l.extras.reduce((s, e) => s + e.price, 0);
-        return sum + (l.item.price + extrasPrice) * l.quantity;
-      }, 0),
-    [cartLines]
-  );
 
   function addLineToCart(
     item: MenuItem,
@@ -391,11 +364,6 @@ export function StorefrontClient({
     return map;
   }, [cartLines]);
 
-  const finalTotal = Math.max(
-    0,
-    Number((cartTotal - (appliedPromo ? (cartTotal * appliedPromo.percent) / 100 : 0)).toFixed(2))
-  );
-
   async function applyPromoCode() {
     setPromoMsg('');
     if (!promoInput.trim()) return;
@@ -410,7 +378,7 @@ export function StorefrontClient({
           discount: data.discount,
           percent: data.promo.discount_percent,
         });
-        setPromoMsg(`Code ${data.promo.code} appliqué (-${data.promo.discount_percent} %) !`);
+        setPromoMsg(`Code ${data.promo.code} appliqué (-${data.promo.discount_percent} %)`);
       } else {
         setAppliedPromo(null);
         setPromoMsg(data.error || 'Code promo invalide.');
@@ -424,7 +392,6 @@ export function StorefrontClient({
     e.preventDefault();
     setOrderError('');
     if (cartLines.length === 0) return;
-
     setOrderLoading(true);
     try {
       const res = await fetch('/api/orders', {
@@ -465,17 +432,9 @@ export function StorefrontClient({
         setCartLines([]);
         setAppliedPromo(null);
         setPromoMsg('');
-        setOrderForm({
-          customer_name: '',
-          customer_phone: '',
-          customer_email: '',
-          delivery_address: '',
-          requested_time: 'Dès que possible',
-          notes: '',
-        });
       }
     } catch {
-      setOrderError('Impossible de joindre le serveur. Veuillez réessayer.');
+      setOrderError('Impossible de joindre le serveur.');
     } finally {
       setOrderLoading(false);
     }
@@ -496,931 +455,791 @@ export function StorefrontClient({
         setResError(data.error || 'Impossible de valider la réservation.');
       } else {
         setConfirmedRes(data.reservation);
-        setResForm({
-          customer_name: '',
-          customer_phone: '',
-          customer_email: '',
-          date: getTodayIso(),
-          time: '20:00',
-          guests: 2,
-          notes: '',
-        });
       }
     } catch {
-      setResError('Erreur réseau. Veuillez appeler le 09 53 64 87 54.');
+      setResError('Erreur réseau. Appelez le 09 53 64 87 54.');
     } finally {
       setResLoading(false);
     }
   }
 
+  async function submitEventRequest(e: React.FormEvent) {
+    e.preventDefault();
+    setEventLoading(true);
+    try {
+      const res = await fetch('/api/events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(eventForm),
+      });
+      if (res.ok) setEventSent(true);
+    } finally {
+      setEventLoading(false);
+    }
+  }
+
   return (
-    <div className="min-h-dvh bg-[#faf6f0] text-[#221916]">
+    <div className="min-h-dvh bg-[#faf8f5] text-[#1d1714]">
+      {/* Subtle announcement strip */}
       {settings.banner_message && (
-        <div className="bg-[#b93824] px-4 py-2 text-center text-sm font-medium text-white">
+        <div className="bg-[#1a1412] px-4 py-2 text-center text-xs font-medium tracking-wide text-[#e9d8c0]">
           {settings.banner_message}
         </div>
       )}
 
-      {/* Sticky Header */}
-      <header className="sticky top-0 z-40 border-b border-[#e5d8c8]/80 bg-[#faf6f0]/90 backdrop-blur-md">
+      {/* Minimal Sober Header */}
+      <header className="sticky top-0 z-40 border-b border-[#e8dfd3] bg-[#faf8f5]/92 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-          <a href="#" className="group flex items-center gap-3">
-            <MolinoLogo
-              size={44}
-              className="transition-transform duration-200 group-hover:scale-105"
-            />
+          <a href="#" className="flex items-center gap-3">
+            <MolinoLogo size={40} />
             <div>
               <span className="font-editorial block text-2xl font-bold leading-none tracking-tight text-[#1a1412]">
                 Molino Pizza
               </span>
-              <span className="text-[11px] font-medium uppercase tracking-[0.18em] text-[#665850]">
-                Paris 17e · Artisanale
+              <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#75675d]">
+                Paris 17e · Rue Sauffroy
               </span>
             </div>
           </a>
 
-          <nav className="hidden items-center gap-7 text-sm font-medium text-[#3b2f2a] md:flex">
-            <a href="#maison" className="transition-colors hover:text-[#b93824]">
-              La Maison
+          <div className="flex items-center gap-2">
+            <a
+              href="tel:0953648754"
+              className="hidden items-center gap-1.5 rounded-full border border-[#e3d9cc] px-3.5 py-2 text-xs font-medium text-[#3b302a] transition-colors hover:border-[#1a1412] md:inline-flex"
+            >
+              <Phone className="h-3.5 w-3.5" />
+              <span className="tabular-nums">09 53 64 87 54</span>
             </a>
-            <a href="#carte" className="transition-colors hover:text-[#b93824]">
-              La Carte
-            </a>
-            <a href="#reserver" className="transition-colors hover:text-[#b93824]">
-              Réserver
-            </a>
-            <a href="#infos" className="transition-colors hover:text-[#b93824]">
-              Accès & Horaires
-            </a>
-          </nav>
 
-          <div className="flex items-center gap-2.5">
             <Link
               href="/compte"
-              className="hidden items-center gap-1.5 rounded-full border border-[#d8c8b6] bg-white px-3.5 py-2 text-xs font-semibold text-[#221916] transition-colors hover:border-[#b93824] hover:text-[#b93824] sm:inline-flex"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#e3d9cc] bg-white px-3.5 py-2 text-xs font-semibold text-[#1d1714] transition-colors hover:border-[#1a1412]"
             >
               <User className="h-3.5 w-3.5 text-[#b93824]" />
               <span>{initialCustomer ? initialCustomer.name.split(' ')[0] : 'Fidélité'}</span>
             </Link>
 
-            <a
-              href="tel:0953648754"
-              className="hidden items-center gap-2 rounded-full border border-[#d8c8b6] px-3.5 py-2 text-sm font-medium text-[#221916] transition-colors hover:border-[#b93824] hover:text-[#b93824] lg:inline-flex"
-            >
-              <Phone className="h-4 w-4" />
-              <span className="tabular-nums">09 53 64 87 54</span>
-            </a>
-
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              className="relative inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full bg-[#b93824] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-[#942919]"
+              className="relative inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full bg-[#1a1412] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#b93824]"
               aria-label="Ouvrir le panier"
             >
-              <ShoppingBag className="h-4 w-4" />
+              <ShoppingBag className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Panier</span>
               {cartCount > 0 && (
-                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1a1412] px-1.5 text-xs font-bold tabular-nums text-white">
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#b93824] px-1.5 text-[11px] font-bold tabular-nums text-white">
                   {cartCount}
                 </span>
               )}
             </button>
-
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-[#d8c8b6] text-[#221916] md:hidden"
-              aria-label="Menu"
-            >
-              {mobileMenuOpen ? <X className="h-5 w-5" /> : <MenuIcon className="h-5 w-5" />}
-            </button>
           </div>
         </div>
-
-        {mobileMenuOpen && (
-          <div className="border-t border-[#e5d8c8] bg-[#faf6f0] px-4 py-4 md:hidden">
-            <div className="flex flex-col gap-3 text-base font-medium">
-              <a href="#maison" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
-                La Maison
-              </a>
-              <a href="#carte" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
-                La Carte
-              </a>
-              <a href="#reserver" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
-                Réserver une table
-              </a>
-              <a href="#infos" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
-                Accès & Horaires
-              </a>
-              <Link href="/compte" onClick={() => setMobileMenuOpen(false)} className="py-1.5 font-semibold text-[#35543b]">
-                {initialCustomer ? `Mon compte (${initialCustomer.name})` : 'Club Fidélité (10ᵉ offerte)'}
-              </Link>
-              <a href="tel:0953648754" className="mt-1 inline-flex items-center gap-2 text-[#b93824]">
-                <Phone className="h-4 w-4" /> 09 53 64 87 54
-              </a>
-            </div>
-          </div>
-        )}
       </header>
 
-      {/* Hero Section with Live Interactive 3D Pizza + Editorial Photo Switch */}
-      <section className="relative overflow-hidden bg-[#1a1412] text-[#faf6f0]">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-35"
-          style={{
-            background:
-              'radial-gradient(circle at 20% 20%, rgba(185,56,36,0.48), transparent 48%), radial-gradient(circle at 80% 75%, rgba(184,134,59,0.34), transparent 45%)',
-          }}
-        />
-
-        <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:px-6 md:grid-cols-12 md:py-20 lg:py-24">
+      {/* Clean, Sober Editorial Hero */}
+      <section className="border-b border-[#e8dfd3] bg-[#161210] text-[#faf8f5]">
+        <div className="mx-auto grid max-w-6xl items-center gap-8 px-4 py-12 sm:px-6 md:grid-cols-12 md:py-16">
           <div className="md:col-span-6">
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-medium tracking-wide text-[#f0d8b6]">
-              <Star className="h-3.5 w-3.5 fill-[#e2a354] text-[#e2a354]" />
-              <span>4,8 / 5 sur Google · 5 Rue Sauffroy, Paris 17e</span>
+            <div className="mb-4 inline-flex items-center gap-2 text-xs font-medium text-[#d8c4a6]">
+              <Star className="h-3.5 w-3.5 fill-[#d8a258] text-[#d8a258]" />
+              <span>4,8 / 5 Google · 5 Rue Sauffroy, Paris 17e</span>
             </div>
 
-            <h1 className="font-editorial text-5xl font-semibold leading-[1.04] tracking-tight text-[#faf6f0] sm:text-6xl lg:text-[64px]">
-              L’authenticité italienne,{' '}
-              <span className="italic text-[#e5a862]">au cœur des Batignolles.</span>
+            <h1 className="font-editorial text-4xl font-semibold leading-[1.06] tracking-tight sm:text-5xl lg:text-6xl">
+              Pizzeria artisanale,{' '}
+              <span className="italic text-[#dfad6d]">simple & authentique.</span>
             </h1>
 
-            <p className="mt-5 max-w-xl text-base leading-relaxed text-[#d7cbc0] sm:text-lg">
-              Pâte maturée 48h, mozzarella fior di latte, burrata crémeuse des Pouilles et desserts
-              maison préparés chaque soir. Personnalisez votre pizza et suivez sa cuisson en direct.
+            <p className="mt-4 max-w-lg text-sm leading-relaxed text-[#c9beb4] sm:text-base">
+              Pâte maturée 48h, mozzarella fior di latte, burrata des Pouilles et desserts maison.
+              Commandez en direct sans frais de plateforme ou réservez votre table.
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3.5">
-              <a
-                href="#carte"
-                className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-[#b93824] px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-black/25 transition-all duration-200 hover:bg-[#cf422c]"
+            <div className="mt-7 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => goToTab('carte')}
+                className="inline-flex min-h-[46px] cursor-pointer items-center gap-2 rounded-full bg-[#b93824] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#cf422c]"
               >
-                <span>Commander en ligne</span>
+                <span>Voir la carte</span>
                 <ArrowRight className="h-4 w-4" />
-              </a>
-              <a
-                href="#reserver"
-                className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-white/25 bg-white/5 px-6 py-3 text-sm font-semibold text-[#faf6f0] transition-colors duration-200 hover:border-white/50 hover:bg-white/10"
+              </button>
+              <button
+                type="button"
+                onClick={() => goToTab('reserver')}
+                className="inline-flex min-h-[46px] cursor-pointer items-center gap-2 rounded-full border border-white/20 px-6 text-sm font-semibold text-[#faf8f5] transition-colors hover:border-white/50 hover:bg-white/5"
               >
-                <Calendar className="h-4 w-4 text-[#e5a862]" />
                 <span>Réserver une table</span>
-              </a>
+              </button>
             </div>
 
-            <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-white/10 pt-6 text-xs text-[#c7b9ac] sm:text-sm">
+            <div className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-xs text-[#aba096]">
               <span className="inline-flex items-center gap-1.5">
-                <Clock className="h-4 w-4 text-[#e5a862]" />
-                Prêt en ~{settings.prep_time_minutes} min
+                <Clock className="h-3.5 w-3.5 text-[#dfad6d]" /> ~{settings.prep_time_minutes} min
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <MapPin className="h-4 w-4 text-[#e5a862]" />
-                Métro La Fourche / Guy Môquet
+                <MapPin className="h-3.5 w-3.5 text-[#dfad6d]" /> Métro La Fourche / Guy Môquet
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Award className="h-3.5 w-3.5 text-[#dfad6d]" /> 10ᵉ pizza offerte
               </span>
             </div>
           </div>
 
           <div className="md:col-span-6">
-            <div className="relative overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-b from-[#2a1f1b] to-[#17110f] shadow-2xl shadow-black/50">
-              {/* Toggle 3D / Photo */}
-              <div className="absolute top-3.5 left-3.5 z-20 inline-flex rounded-full border border-white/15 bg-black/55 p-1 backdrop-blur-md">
-                <button
-                  type="button"
-                  onClick={() => setHeroView('3d')}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    heroView === '3d'
-                      ? 'bg-[#b93824] text-white'
-                      : 'text-[#d7cbc0] hover:text-white'
-                  }`}
-                >
-                  <Box className="h-3.5 w-3.5" /> Vue 3D
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHeroView('photo')}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    heroView === 'photo'
-                      ? 'bg-[#b93824] text-white'
-                      : 'text-[#d7cbc0] hover:text-white'
-                  }`}
-                >
-                  <ImageIcon className="h-3.5 w-3.5" /> Photo
-                </button>
-              </div>
-
-              <div className="relative aspect-[16/11] w-full overflow-hidden">
-                {heroView === '3d' ? (
-                  <Pizza3DScene />
-                ) : (
-                  <TiltCard3D className="h-full w-full">
-                    <img
-                      src="/images/hero-pizza.jpg"
-                      alt="Pizza artisanale Molino Pizza sortie du four, mozzarella fior di latte et basilic frais"
-                      className="h-full w-full object-cover"
-                    />
-                  </TiltCard3D>
-                )}
-
-                {heroView === 'photo' && (
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-5">
-                    <div className="flex items-end justify-between gap-4">
-                      <div>
-                        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#e5a862]">
-                          Fait minute · Chaque soir
-                        </p>
-                        <p className="font-editorial text-2xl font-semibold text-white">
-                          Margherita & Signatures DOP
-                        </p>
-                      </div>
-                      <span className="rounded-full border border-white/20 bg-black/40 px-3 py-1 text-xs font-medium text-[#faf6f0] backdrop-blur-sm">
-                        Dès 12,90 €
-                      </span>
-                    </div>
-                  </div>
-                )}
+            <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#211a17]">
+              <div className="aspect-[16/10] w-full overflow-hidden">
+                <img
+                  src="/images/hero-pizza.jpg"
+                  alt="Pizza artisanale Molino Pizza, mozzarella fior di latte et basilic frais"
+                  className="h-full w-full object-cover"
+                />
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* La Maison / Savoir-faire */}
-      <section id="maison" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-24">
-        <div className="grid items-center gap-10 lg:grid-cols-12">
-          <div className="lg:col-span-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#b93824]">
-              La Maison Molino
-            </p>
-            <h2 className="font-editorial mt-2 text-4xl font-semibold leading-tight text-[#1a1412] sm:text-5xl">
-              Des produits d’Italie, un savoir-faire de quartier.
-            </h2>
-            <p className="mt-4 text-base leading-relaxed text-[#5c4f47]">
-              Rue Sauffroy, à deux pas de La Fourche, Molino Pizza célèbre la générosité de la
-              cuisine italienne. Chaque pizza est garnie d’ingrédients sélectionnés — gorgonzola
-              DOP, olives Taggiasca, burrata fraîche, pesto de basilic — et complétée par nos
-              desserts maison.
-            </p>
-
-            <div className="mt-7 grid gap-4 sm:grid-cols-2">
-              <div className="rounded-2xl border border-[#e5d8c8] bg-white p-4">
-                <Flame className="h-5 w-5 text-[#b93824]" />
-                <h3 className="mt-2.5 text-sm font-bold text-[#1a1412]">Pâte maturée 48h</h3>
-                <p className="mt-1 text-xs leading-relaxed text-[#665850]">
-                  Légère, digeste et bordure dorée, travaillée chaque jour pour un équilibre
-                  croustillant et moelleux.
-                </p>
-              </div>
-              <div className="rounded-2xl border border-[#e5d8c8] bg-white p-4">
-                <Sparkles className="h-5 w-5 text-[#35543b]" />
-                <h3 className="mt-2.5 text-sm font-bold text-[#1a1412]">100 % sur-mesure</h3>
-                <p className="mt-1 text-xs leading-relaxed text-[#665850]">
-                  Ajoutez une burrata, retirez un ingrédient ou choisissez votre cuisson en un clic.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid gap-5 sm:grid-cols-2 lg:col-span-7">
-            <TiltCard3D maxTilt={5} className="overflow-hidden rounded-3xl border border-[#e5d8c8] bg-white shadow-md">
-              <div className="aspect-[4/3] overflow-hidden">
-                <img
-                  src="/images/signature-burrata.jpg"
-                  alt="Pizza signature Bresaola Burrata de Molino Pizza"
-                  loading="lazy"
-                  className="h-full w-full object-cover"
-                />
-              </div>
-              <div className="p-4">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#b93824]">
-                  Signature de la maison
-                </span>
-                <p className="font-editorial mt-0.5 text-2xl font-semibold text-[#1a1412]">
-                  Bresaola & Burrata
-                </p>
-                <p className="mt-1 text-xs text-[#665850]">
-                  Burrata entière, bresaola, pesto basilic, roquette & parmesan.
-                </p>
-              </div>
-            </TiltCard3D>
-
-            <TiltCard3D maxTilt={5} className="overflow-hidden rounded-3xl border border-[#e5d8c8] bg-white shadow-md sm:mt-8">
-              <div className="aspect-[4/3] overflow-hidden">
-                <img
-                  src="/images/desserts-molino.jpg"
-                  alt="Tiramisu cacao maison et cannoli siciliens ricotta pistache"
-                  loading="lazy"
-                  className="h-full w-full object-cover"
-                />
-              </div>
-              <div className="p-4">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#35543b]">
-                  Dolci faits maison
-                </span>
-                <p className="font-editorial mt-0.5 text-2xl font-semibold text-[#1a1412]">
-                  Tiramisu & Cannoli
-                </p>
-                <p className="mt-1 text-xs text-[#665850]">
-                  Tiramisu au cacao maison et cannoli siciliens ricotta & pistache.
-                </p>
-              </div>
-            </TiltCard3D>
-          </div>
+      {/* Primary Client Tabs Navigation */}
+      <div
+        ref={contentRef}
+        className="sticky top-[65px] z-30 border-b border-[#e8dfd3] bg-[#faf8f5]/95 backdrop-blur-md"
+      >
+        <div className="mx-auto flex max-w-6xl items-center gap-1.5 overflow-x-auto px-4 py-2.5 sm:px-6">
+          {CLIENT_TABS.map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setActiveTab(t.key)}
+                className={`inline-flex min-h-[42px] shrink-0 cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition-all ${
+                  active
+                    ? 'bg-[#1a1412] text-white'
+                    : 'text-[#5b4f47] hover:bg-[#efe8de] hover:text-[#1a1412]'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
         </div>
-      </section>
+      </div>
 
-      {/* La Carte */}
-      <section id="carte" className="border-y border-[#e5d8c8] bg-[#f4ece1]/60 py-16 md:py-24">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#b93824]">
-                La Carte Molino
-              </p>
-              <h2 className="font-editorial mt-2 text-4xl font-semibold text-[#1a1412] sm:text-5xl">
-                Pizzas & Douceurs Italiennes
-              </h2>
-              <p className="mt-2 max-w-xl text-sm text-[#665850]">
-                Personnalisez vos pizzas (suppléments, retrait d’ingrédients, cuisson) et commandez
-                directement sans frais de plateforme.
-              </p>
+      {/* Main Tabbed Content */}
+      <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 md:py-14">
+        {/* TAB 1: LA CARTE */}
+        {activeTab === 'carte' && (
+          <section id="carte">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+              <div>
+                <h2 className="font-editorial text-3xl font-semibold text-[#1a1412] sm:text-4xl">
+                  La Carte
+                </h2>
+                <p className="mt-1 text-sm text-[#6b5e55]">
+                  Composez vos formules ou personnalisez chaque pizza selon vos envies.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVegOnly((v) => !v)}
+                className={`inline-flex min-h-[40px] w-fit cursor-pointer items-center gap-1.5 rounded-full border px-4 text-xs font-semibold transition-colors ${
+                  vegOnly
+                    ? 'border-[#35543b] bg-[#35543b] text-white'
+                    : 'border-[#e0d6c8] bg-white text-[#3f352f] hover:border-[#35543b]'
+                }`}
+              >
+                <Leaf className="h-3.5 w-3.5" /> Végétarien
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setVegOnly((v) => !v)}
-              className={`inline-flex min-h-[44px] w-fit cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
-                vegOnly
-                  ? 'border-[#35543b] bg-[#35543b] text-white'
-                  : 'border-[#d8c8b6] bg-white text-[#221916] hover:border-[#35543b]'
-              }`}
-            >
-              <Leaf className="h-4 w-4" />
-              <span>Végétarien uniquement</span>
-            </button>
-          </div>
-
-          <div className="mt-8 flex flex-wrap gap-2">
-            {(Object.keys(CATEGORY_LABELS) as Array<'all' | MenuCategory>).map((cat) => {
-              const active = selectedCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`min-h-[42px] cursor-pointer rounded-full px-4 py-2 text-sm font-medium transition-all duration-200 ${
-                    active
-                      ? 'bg-[#1a1412] text-[#faf6f0] shadow-sm'
-                      : 'border border-[#dfd1c0] bg-white text-[#4b3e37] hover:border-[#1a1412]'
-                  }`}
-                >
-                  {CATEGORY_LABELS[cat]}
-                </button>
-              );
-            })}
-          </div>
-
-          {!settings.orders_enabled && (
-            <div className="mt-6 rounded-2xl border border-[#b93824]/30 bg-[#b93824]/10 px-4 py-3 text-sm text-[#8a2617]">
-              Les commandes en ligne sont momentanément fermées. Appelez le{' '}
-              <strong>09 53 64 87 54</strong>.
+            {/* Category Sub-pills */}
+            <div className="mt-6 flex flex-wrap gap-2">
+              {(Object.keys(CATEGORY_LABELS) as Array<'all' | MenuCategory>).map((cat) => {
+                const active = selectedCategory === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat)}
+                    className={`min-h-[38px] cursor-pointer rounded-full px-4 text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-[#b93824] text-white'
+                        : 'border border-[#e3d9cc] bg-white text-[#4f433b] hover:border-[#1a1412]'
+                    }`}
+                  >
+                    {CATEGORY_LABELS[cat]}
+                  </button>
+                );
+              })}
             </div>
-          )}
 
-          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredMenu.map((item) => {
-              const qtyInCart = itemQuantitiesById.get(item.id) || 0;
-              const isPizza = item.category === 'signatures' || item.category === 'classiques';
-              return (
-                <article
-                  key={item.id}
-                  className="flex flex-col overflow-hidden rounded-2xl border border-[#e5d8c8] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-[#cfa982] hover:shadow-md"
-                >
-                  {item.image_url && (
-                    <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#241c18]">
-                      <img
-                        src={item.image_url}
-                        alt={item.name}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
-                      />
-                      {qtyInCart > 0 && (
-                        <span className="absolute top-3 right-3 rounded-full bg-[#b93824] px-2.5 py-1 text-xs font-bold tabular-nums text-white shadow">
-                          {qtyInCart} au panier
-                        </span>
-                      )}
-                    </div>
-                  )}
+            {!settings.orders_enabled && (
+              <div className="mt-6 rounded-xl border border-[#b93824]/30 bg-[#b93824]/5 px-4 py-3 text-sm text-[#8a2617]">
+                Les commandes en ligne sont momentanément fermées. Appelez le{' '}
+                <strong>09 53 64 87 54</strong>.
+              </div>
+            )}
 
-                  <div className="flex flex-1 flex-col justify-between p-5">
-                    <div>
-                      <div className="flex items-start justify-between gap-3">
-                        <h3 className="font-editorial text-2xl font-semibold leading-snug text-[#1a1412]">
-                          {item.name}
-                        </h3>
-                        <span className="shrink-0 text-base font-bold tabular-nums text-[#b93824]">
-                          {formatPrice(item.price)}
-                        </span>
-                      </div>
-
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {item.badge && (
-                          <span className="inline-flex items-center rounded-full bg-[#f4ece1] px-2.5 py-0.5 text-[11px] font-semibold text-[#8c5a23]">
-                            {item.badge}
+            <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredMenu.map((item) => {
+                const qtyInCart = itemQuantitiesById.get(item.id) || 0;
+                const isPizza = item.category === 'signatures' || item.category === 'classiques';
+                return (
+                  <article
+                    key={item.id}
+                    className="flex flex-col overflow-hidden rounded-2xl border border-[#e8dfd3] bg-white transition-all duration-200 hover:border-[#cbbba8] hover:shadow-sm"
+                  >
+                    {item.image_url && (
+                      <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#211a17]">
+                        <img
+                          src={item.image_url}
+                          alt={item.name}
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                        />
+                        {qtyInCart > 0 && (
+                          <span className="absolute top-3 right-3 rounded-full bg-[#1a1412]/90 px-2.5 py-1 text-[11px] font-bold tabular-nums text-white">
+                            {qtyInCart} au panier
                           </span>
-                        )}
-                        {item.vegetarian === 1 && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#ebf3ec] px-2.5 py-0.5 text-[11px] font-semibold text-[#35543b]">
-                            <Leaf className="h-3 w-3" /> Végé
-                          </span>
-                        )}
-                      </div>
-
-                      <p className="mt-3 text-sm leading-relaxed text-[#62544c]">
-                        {item.description}
-                      </p>
-                    </div>
-
-                    {settings.orders_enabled && (
-                      <div className="mt-5 flex items-center justify-end gap-2 border-t border-[#f0e7dc] pt-3.5">
-                        {item.category === 'formules' ? (
-                          <button
-                            type="button"
-                            onClick={() => openFormulaModal(item)}
-                            className="inline-flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#b93824] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#942919]"
-                          >
-                            <SlidersHorizontal className="h-3.5 w-3.5" />
-                            <span>Composer ma formule</span>
-                          </button>
-                        ) : (
-                          <>
-                            {isPizza && (
-                              <button
-                                type="button"
-                                onClick={() => openCustomizeModal(item)}
-                                className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-[#d8c8b6] bg-[#faf6f0] px-3.5 py-2 text-xs font-semibold text-[#1a1412] transition-colors hover:border-[#b93824] hover:text-[#b93824]"
-                              >
-                                <SlidersHorizontal className="h-3.5 w-3.5" />
-                                <span>Personnaliser</span>
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => addLineToCart(item)}
-                              className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full bg-[#1a1412] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#b93824]"
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                              <span>Ajouter</span>
-                            </button>
-                          </>
                         )}
                       </div>
                     )}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
 
-          {cartCount > 0 && (
-            <div className="mt-8 flex justify-center">
-              <button
-                type="button"
-                onClick={() => setCartOpen(true)}
-                className="inline-flex min-h-[48px] cursor-pointer items-center gap-3 rounded-full bg-[#b93824] px-7 py-3 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-[#942919]"
-              >
-                <ShoppingBag className="h-4 w-4" />
-                <span>
-                  Finaliser ma commande ({cartCount} article{cartCount > 1 ? 's' : ''} ·{' '}
-                  {formatPrice(cartTotal)})
-                </span>
-              </button>
-            </div>
-          )}
-        </div>
-      </section>
+                    <div className="flex flex-1 flex-col justify-between p-5">
+                      <div>
+                        <div className="flex items-start justify-between gap-3">
+                          <h3 className="font-editorial text-2xl font-semibold leading-snug text-[#1a1412]">
+                            {item.name}
+                          </h3>
+                          <span className="shrink-0 text-sm font-bold tabular-nums text-[#b93824]">
+                            {formatPrice(item.price)}
+                          </span>
+                        </div>
 
-      {/* Avis Clients Google */}
-      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 md:pt-20">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#b93824]">
-              Ce qu’en disent nos clients
-            </p>
-            <h2 className="font-editorial mt-1.5 text-4xl font-semibold text-[#1a1412]">
-              Noté 4,8 / 5 dans le 17e
-            </h2>
-          </div>
-          <a
-            href="https://share.google/yWuRNohwdvT7Nj1nX"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#d8c8b6] bg-white px-4 py-2 text-xs font-semibold text-[#1a1412] hover:border-[#b93824]"
-          >
-            <Star className="h-3.5 w-3.5 fill-[#e2a354] text-[#e2a354]" />
-            <span>Voir / laisser un avis Google</span>
-          </a>
-        </div>
+                        {(item.badge || item.vegetarian === 1) && (
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {item.badge && (
+                              <span className="rounded-full bg-[#f5efe6] px-2.5 py-0.5 text-[11px] font-medium text-[#7c5529]">
+                                {item.badge}
+                              </span>
+                            )}
+                            {item.vegetarian === 1 && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#edf4ee] px-2.5 py-0.5 text-[11px] font-medium text-[#35543b]">
+                                <Leaf className="h-3 w-3" /> Végé
+                              </span>
+                            )}
+                          </div>
+                        )}
 
-        <div className="mt-7 grid gap-4 md:grid-cols-3">
-          {GOOGLE_REVIEWS.map((rev, idx) => (
-            <article
-              key={idx}
-              className="flex flex-col justify-between rounded-2xl border border-[#e5d8c8] bg-white p-5 shadow-xs"
-            >
-              <div>
-                <div className="flex items-center justify-between">
-                  <div className="flex gap-0.5">
-                    {Array.from({ length: rev.rating }).map((_, s) => (
-                      <Star key={s} className="h-4 w-4 fill-[#e2a354] text-[#e2a354]" />
-                    ))}
-                  </div>
-                  <Quote className="h-4 w-4 text-[#dfd1c0]" />
-                </div>
-                <p className="mt-3 text-sm leading-relaxed text-[#4a3e37]">« {rev.text} »</p>
-              </div>
-              <div className="mt-4 flex items-center justify-between border-t border-[#f0e7dc] pt-3 text-xs">
-                <span className="font-bold text-[#1a1412]">{rev.author}</span>
-                <span className="text-[#8c7b6f]">{rev.date}</span>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
+                        <p className="mt-2.5 text-xs leading-relaxed text-[#6b5e55]">
+                          {item.description}
+                        </p>
+                      </div>
 
-      {/* Reservation Section */}
-      <section id="reserver" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-24">
-        <div className="grid gap-10 rounded-3xl border border-[#e5d8c8] bg-white p-6 shadow-sm sm:p-10 lg:grid-cols-12">
-          <div className="flex flex-col justify-between lg:col-span-5">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#b93824]">
-                Réservation de table
-              </p>
-              <h2 className="font-editorial mt-2 text-4xl font-semibold leading-tight text-[#1a1412]">
-                Réservez votre soirée chez Molino.
-              </h2>
-              <p className="mt-3 text-sm leading-relaxed text-[#62544c]">
-                En couple, entre amis ou en famille : réservez directement en ligne. Votre demande
-                arrive instantanément sur l’écran du pizzaiolo pour confirmation rapide.
-              </p>
+                      {settings.orders_enabled && (
+                        <div className="mt-4 flex items-center justify-end gap-2 border-t border-[#f2ebe2] pt-3.5">
+                          {item.category === 'formules' ? (
+                            <button
+                              type="button"
+                              onClick={() => openFormulaModal(item)}
+                              className="inline-flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#b93824] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#942919]"
+                            >
+                              <SlidersHorizontal className="h-3.5 w-3.5" />
+                              <span>Composer ma formule</span>
+                            </button>
+                          ) : (
+                            <>
+                              {isPizza && (
+                                <button
+                                  type="button"
+                                  onClick={() => openCustomizeModal(item)}
+                                  className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-[#e3d9cc] px-3.5 text-xs font-medium text-[#3f352f] transition-colors hover:border-[#1a1412]"
+                                >
+                                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                                  <span>Personnaliser</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => addLineToCart(item)}
+                                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 rounded-full bg-[#1a1412] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#b93824]"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                                <span>Ajouter</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
 
-            <div className="mt-8 space-y-3 rounded-2xl bg-[#faf6f0] p-5 text-sm">
-              <div className="flex items-start gap-3">
-                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#b93824]" />
-                <span className="text-[#4a3e37]">{settings.hours_summary}</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <Phone className="h-4 w-4 shrink-0 text-[#b93824]" />
-                <a href="tel:0953648754" className="font-semibold text-[#1a1412] hover:text-[#b93824]">
-                  09 53 64 87 54 (groupes de plus de 8 pers.)
-                </a>
-              </div>
-            </div>
-          </div>
-
-          <div className="lg:col-span-7">
-            {confirmedRes ? (
-              <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-[#35543b]/30 bg-[#ebf3ec]/60 p-8 text-center">
-                <CheckCircle2 className="h-12 w-12 text-[#35543b]" />
-                <h3 className="font-editorial mt-3 text-3xl font-semibold text-[#1a1412]">
-                  Demande enregistrée !
-                </h3>
-                <p className="mt-2 text-sm text-[#4a3e37]">
-                  Référence{' '}
-                  <strong className="font-mono text-[#1a1412]">{confirmedRes.reservation_code}</strong>{' '}
-                  pour <strong>{confirmedRes.guests} personne(s)</strong> le{' '}
-                  <strong>{confirmedRes.date}</strong> à <strong>{confirmedRes.time}</strong>.
-                </p>
-                <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-                  {confirmedRes.customer_email && (
-                    <p className="w-full text-xs font-medium text-[#35543b]">
-                      Un email de confirmation automatique a été envoyé à {confirmedRes.customer_email}.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setConfirmedRes(null)}
-                    className="cursor-pointer rounded-full border border-[#1a1412] px-4 py-2 text-xs font-semibold text-[#1a1412] hover:bg-[#1a1412] hover:text-white"
-                  >
-                    Nouvelle réservation
-                  </button>
-                </div>
-              </div>
-            ) : !settings.reservations_enabled ? (
-              <div className="flex h-full items-center justify-center rounded-2xl bg-[#faf6f0] p-8 text-center text-sm text-[#665850]">
-                Les réservations en ligne sont momentanément fermées. Merci d’appeler le{' '}
-                <strong className="ml-1 text-[#1a1412]">09 53 64 87 54</strong>.
-              </div>
-            ) : (
-              <form onSubmit={submitReservation} className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="res-date" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#5c4f47]">
-                    Date *
-                  </label>
-                  <input
-                    id="res-date"
-                    type="date"
-                    required
-                    min={getTodayIso()}
-                    value={resForm.date}
-                    onChange={(e) => setResForm({ ...resForm, date: e.target.value })}
-                    className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-[#faf6f0]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#b93824] focus:bg-white"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="res-time" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#5c4f47]">
-                      Heure *
-                    </label>
-                    <select
-                      id="res-time"
-                      value={resForm.time}
-                      onChange={(e) => setResForm({ ...resForm, time: e.target.value })}
-                      className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-[#faf6f0]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#b93824] focus:bg-white"
-                    >
-                      {TIME_SLOTS_RES.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label htmlFor="res-guests" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#5c4f47]">
-                      Couverts *
-                    </label>
-                    <select
-                      id="res-guests"
-                      value={resForm.guests}
-                      onChange={(e) => setResForm({ ...resForm, guests: Number(e.target.value) })}
-                      className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-[#faf6f0]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#b93824] focus:bg-white"
-                    >
-                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => (
-                        <option key={n} value={n}>
-                          {n} pers.
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="res-name" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#5c4f47]">
-                    Nom complet *
-                  </label>
-                  <input
-                    id="res-name"
-                    type="text"
-                    required
-                    placeholder="Ex. Marie Laurent"
-                    value={resForm.customer_name}
-                    onChange={(e) => setResForm({ ...resForm, customer_name: e.target.value })}
-                    className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-[#faf6f0]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#b93824] focus:bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="res-phone" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#5c4f47]">
-                    Téléphone *
-                  </label>
-                  <input
-                    id="res-phone"
-                    type="tel"
-                    required
-                    placeholder="06 12 34 56 78"
-                    value={resForm.customer_phone}
-                    onChange={(e) => setResForm({ ...resForm, customer_phone: e.target.value })}
-                    className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-[#faf6f0]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#b93824] focus:bg-white"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label htmlFor="res-email" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#5c4f47]">
-                    Email (pour recevoir la confirmation automatique)
-                  </label>
-                  <input
-                    id="res-email"
-                    type="email"
-                    placeholder="vous@exemple.fr"
-                    value={resForm.customer_email}
-                    onChange={(e) => setResForm({ ...resForm, customer_email: e.target.value })}
-                    className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-[#faf6f0]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#b93824] focus:bg-white"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label htmlFor="res-notes" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#5c4f47]">
-                    Demande particulière (allergie, anniversaire, terrasse…)
-                  </label>
-                  <input
-                    id="res-notes"
-                    type="text"
-                    placeholder="Optionnel"
-                    value={resForm.notes}
-                    onChange={(e) => setResForm({ ...resForm, notes: e.target.value })}
-                    className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-[#faf6f0]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#b93824] focus:bg-white"
-                  />
-                </div>
-
-                {resError && (
-                  <p className="text-sm font-medium text-[#b93824] sm:col-span-2" role="alert">
-                    {resError}
-                  </p>
-                )}
-
-                <div className="sm:col-span-2">
-                  <button
-                    type="submit"
-                    disabled={resLoading}
-                    className="inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#1a1412] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#b93824] disabled:opacity-50"
-                  >
-                    <Users className="h-4 w-4" />
-                    <span>{resLoading ? 'Envoi en cours…' : 'Confirmer la demande de table'}</span>
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Grandes Commandes & Événements */}
-      <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
-        <div className="grid items-center gap-8 rounded-3xl bg-[#1a1412] p-6 text-[#faf6f0] sm:p-10 lg:grid-cols-12">
-          <div className="lg:col-span-5">
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-[#e5a862]">
-              <PartyPopper className="h-4 w-4" /> Événements & Bureaux · Paris 17e
-            </p>
-            <h2 className="font-editorial mt-2 text-4xl font-semibold leading-tight">
-              Anniversaire, soirée d’équipe ou grande tablée ?
-            </h2>
-            <p className="mt-3 text-sm leading-relaxed text-[#d7cbc0]">
-              De 10 à 50 pizzas préparées sur-mesure à l’heure de votre choix avec tarif dégressif.
-              Votre demande arrive instantanément chez le pizzaiolo.
-            </p>
-          </div>
-          <div className="lg:col-span-7">
-            {eventSent ? (
-              <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/50 p-6 text-center">
-                <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-400" />
-                <p className="font-editorial mt-2 text-2xl font-semibold">
-                  Demande transmise au pizzaiolo !
-                </p>
-                <p className="mt-1 text-xs text-[#d7cbc0]">
-                  Nous vous rappelons rapidement pour confirmer le menu et le tarif.
-                </p>
-              </div>
-            ) : (
-              <form onSubmit={submitEventRequest} className="grid gap-3 sm:grid-cols-2">
-                <input
-                  type="text"
-                  required
-                  placeholder="Nom / Entreprise *"
-                  value={eventForm.name}
-                  onChange={(e) => setEventForm({ ...eventForm, name: e.target.value })}
-                  className="min-h-[44px] rounded-xl border border-white/15 bg-white/10 px-3.5 text-sm text-white placeholder:text-[#b8a99c]"
-                />
-                <input
-                  type="tel"
-                  required
-                  placeholder="Téléphone *"
-                  value={eventForm.phone}
-                  onChange={(e) => setEventForm({ ...eventForm, phone: e.target.value })}
-                  className="min-h-[44px] rounded-xl border border-white/15 bg-white/10 px-3.5 text-sm text-white placeholder:text-[#b8a99c]"
-                />
-                <input
-                  type="date"
-                  required
-                  min={getTodayIso()}
-                  value={eventForm.date}
-                  onChange={(e) => setEventForm({ ...eventForm, date: e.target.value })}
-                  className="min-h-[44px] rounded-xl border border-white/15 bg-white/10 px-3.5 text-sm text-white"
-                />
-                <input
-                  type="number"
-                  min={10}
-                  max={100}
-                  required
-                  placeholder="Nb de pizzas (ex. 20)"
-                  value={eventForm.pizzas}
-                  onChange={(e) => setEventForm({ ...eventForm, pizzas: Number(e.target.value) })}
-                  className="min-h-[44px] rounded-xl border border-white/15 bg-white/10 px-3.5 text-sm text-white"
-                />
-                <input
-                  type="text"
-                  placeholder="Précisions (horaire, végétariennes, livraison…)"
-                  value={eventForm.details}
-                  onChange={(e) => setEventForm({ ...eventForm, details: e.target.value })}
-                  className="min-h-[44px] rounded-xl border border-white/15 bg-white/10 px-3.5 text-sm text-white placeholder:text-[#b8a99c] sm:col-span-2"
-                />
+            {cartCount > 0 && (
+              <div className="mt-10 flex justify-center">
                 <button
-                  type="submit"
-                  disabled={eventLoading}
-                  className="min-h-[46px] cursor-pointer rounded-full bg-[#b93824] px-6 text-sm font-semibold text-white hover:bg-[#cf422c] sm:col-span-2"
+                  type="button"
+                  onClick={() => setCartOpen(true)}
+                  className="inline-flex min-h-[48px] cursor-pointer items-center gap-3 rounded-full bg-[#b93824] px-7 text-sm font-semibold text-white shadow-md transition-colors hover:bg-[#942919]"
                 >
-                  {eventLoading ? 'Envoi…' : 'Demander un devis rapide'}
+                  <ShoppingBag className="h-4 w-4" />
+                  <span>
+                    Finaliser ma commande ({cartCount} · {formatPrice(cartTotal)})
+                  </span>
                 </button>
-              </form>
+              </div>
             )}
-          </div>
-        </div>
-      </section>
+          </section>
+        )}
 
-      {/* Infos & Google Maps */}
-      <section id="infos" className="border-t border-[#e5d8c8] bg-[#f4ece1]/60 py-16">
-        <div className="mx-auto grid max-w-6xl gap-8 px-4 sm:px-6 lg:grid-cols-12">
-          <div className="space-y-5 lg:col-span-5">
+        {/* TAB 2: RÉSERVER UNE TABLE */}
+        {activeTab === 'reserver' && (
+          <section className="mx-auto max-w-4xl">
+            <div className="grid gap-8 rounded-2xl border border-[#e8dfd3] bg-white p-6 sm:p-10 lg:grid-cols-12">
+              <div className="flex flex-col justify-between lg:col-span-5">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#b93824]">
+                    Réservation
+                  </p>
+                  <h2 className="font-editorial mt-1.5 text-4xl font-semibold text-[#1a1412]">
+                    Votre table chez Molino.
+                  </h2>
+                  <p className="mt-3 text-sm leading-relaxed text-[#6b5e55]">
+                    Confirmation rapide par email dès validation par notre équipe.
+                  </p>
+                </div>
+
+                <div className="mt-8 space-y-2.5 rounded-xl bg-[#faf8f5] p-4 text-xs text-[#4f433b]">
+                  <p className="flex items-start gap-2">
+                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#b93824]" />
+                    <span>{settings.hours_summary}</span>
+                  </p>
+                  <p className="flex items-center gap-2">
+                    <Phone className="h-4 w-4 shrink-0 text-[#b93824]" />
+                    <a href="tel:0953648754" className="font-semibold text-[#1a1412]">
+                      09 53 64 87 54 (groupes &gt; 8 pers.)
+                    </a>
+                  </p>
+                </div>
+              </div>
+
+              <div className="lg:col-span-7">
+                {confirmedRes ? (
+                  <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-[#35543b]/25 bg-[#edf4ee]/60 p-8 text-center">
+                    <CheckCircle2 className="h-11 w-11 text-[#35543b]" />
+                    <h3 className="font-editorial mt-3 text-3xl font-semibold text-[#1a1412]">
+                      Demande enregistrée
+                    </h3>
+                    <p className="mt-2 text-sm text-[#4a3e37]">
+                      Réf. <strong className="font-mono">{confirmedRes.reservation_code}</strong> ·{' '}
+                      <strong>{confirmedRes.guests} pers.</strong> le{' '}
+                      <strong>{confirmedRes.date}</strong> à <strong>{confirmedRes.time}</strong>.
+                    </p>
+                    {confirmedRes.customer_email && (
+                      <p className="mt-2 text-xs text-[#35543b]">
+                        Un email a été envoyé à {confirmedRes.customer_email}.
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setConfirmedRes(null)}
+                      className="mt-6 cursor-pointer rounded-full border border-[#1a1412] px-5 py-2 text-xs font-semibold hover:bg-[#1a1412] hover:text-white"
+                    >
+                      Nouvelle réservation
+                    </button>
+                  </div>
+                ) : !settings.reservations_enabled ? (
+                  <div className="flex h-full items-center justify-center rounded-2xl bg-[#faf8f5] p-8 text-center text-sm text-[#6b5e55]">
+                    Réservations en ligne temporairement fermées. Appelez le{' '}
+                    <strong className="ml-1 text-[#1a1412]">09 53 64 87 54</strong>.
+                  </div>
+                ) : (
+                  <form onSubmit={submitReservation} className="grid gap-3.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#5c4f47]">Date *</label>
+                      <input
+                        type="date"
+                        required
+                        min={getTodayIso()}
+                        value={resForm.date}
+                        onChange={(e) => setResForm({ ...resForm, date: e.target.value })}
+                        className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-[#faf8f5]/70 px-3.5 text-sm outline-none focus:border-[#1a1412] focus:bg-white"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#5c4f47]">Heure *</label>
+                        <select
+                          value={resForm.time}
+                          onChange={(e) => setResForm({ ...resForm, time: e.target.value })}
+                          className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-[#faf8f5]/70 px-3 text-sm outline-none focus:border-[#1a1412] focus:bg-white"
+                        >
+                          {TIME_SLOTS_RES.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#5c4f47]">Couverts *</label>
+                        <select
+                          value={resForm.guests}
+                          onChange={(e) => setResForm({ ...resForm, guests: Number(e.target.value) })}
+                          className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-[#faf8f5]/70 px-3 text-sm outline-none focus:border-[#1a1412] focus:bg-white"
+                        >
+                          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => (
+                            <option key={n} value={n}>
+                              {n} pers.
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#5c4f47]">Nom complet *</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Votre nom"
+                        value={resForm.customer_name}
+                        onChange={(e) => setResForm({ ...resForm, customer_name: e.target.value })}
+                        className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-[#faf8f5]/70 px-3.5 text-sm outline-none focus:border-[#1a1412] focus:bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#5c4f47]">Téléphone *</label>
+                      <input
+                        type="tel"
+                        required
+                        placeholder="06 12 34 56 78"
+                        value={resForm.customer_phone}
+                        onChange={(e) => setResForm({ ...resForm, customer_phone: e.target.value })}
+                        className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-[#faf8f5]/70 px-3.5 text-sm outline-none focus:border-[#1a1412] focus:bg-white"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-xs font-semibold text-[#5c4f47]">
+                        Email (confirmation automatique)
+                      </label>
+                      <input
+                        type="email"
+                        placeholder="vous@exemple.fr"
+                        value={resForm.customer_email}
+                        onChange={(e) => setResForm({ ...resForm, customer_email: e.target.value })}
+                        className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-[#faf8f5]/70 px-3.5 text-sm outline-none focus:border-[#1a1412] focus:bg-white"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-xs font-semibold text-[#5c4f47]">
+                        Remarque (allergie, anniversaire…)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Optionnel"
+                        value={resForm.notes}
+                        onChange={(e) => setResForm({ ...resForm, notes: e.target.value })}
+                        className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-[#faf8f5]/70 px-3.5 text-sm outline-none focus:border-[#1a1412] focus:bg-white"
+                      />
+                    </div>
+
+                    {resError && (
+                      <p className="text-xs font-semibold text-[#b93824] sm:col-span-2">{resError}</p>
+                    )}
+
+                    <div className="sm:col-span-2">
+                      <button
+                        type="submit"
+                        disabled={resLoading}
+                        className="inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#1a1412] px-6 text-sm font-semibold text-white hover:bg-[#b93824] disabled:opacity-50"
+                      >
+                        <Users className="h-4 w-4" />
+                        <span>{resLoading ? 'Envoi…' : 'Confirmer ma demande de table'}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* TAB 3: ÉVÉNEMENTS & GRANDES COMMANDES */}
+        {activeTab === 'evenements' && (
+          <section className="mx-auto max-w-4xl">
+            <div className="grid items-center gap-8 rounded-2xl border border-[#e8dfd3] bg-white p-6 sm:p-10 lg:grid-cols-12">
+              <div className="lg:col-span-5">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#b93824]">
+                  Événements & Bureaux
+                </p>
+                <h2 className="font-editorial mt-1.5 text-4xl font-semibold text-[#1a1412]">
+                  De 10 à 50 pizzas, sur-mesure.
+                </h2>
+                <p className="mt-3 text-sm leading-relaxed text-[#6b5e55]">
+                  Soirée d’entreprise, anniversaire ou événement dans le 17e : demandez un devis
+                  rapide avec tarif dégressif. Le pizzaiolo reçoit votre demande instantanément.
+                </p>
+              </div>
+              <div className="lg:col-span-7">
+                {eventSent ? (
+                  <div className="rounded-2xl border border-[#35543b]/25 bg-[#edf4ee]/60 p-8 text-center">
+                    <CheckCircle2 className="mx-auto h-11 w-11 text-[#35543b]" />
+                    <p className="font-editorial mt-3 text-3xl font-semibold text-[#1a1412]">
+                      Demande envoyée !
+                    </p>
+                    <p className="mt-1.5 text-sm text-[#4a3e37]">
+                      Nous vous rappelons rapidement pour finaliser le menu et le tarif.
+                    </p>
+                  </div>
+                ) : (
+                  <form onSubmit={submitEventRequest} className="grid gap-3.5 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      required
+                      placeholder="Nom / Entreprise *"
+                      value={eventForm.name}
+                      onChange={(e) => setEventForm({ ...eventForm, name: e.target.value })}
+                      className="min-h-[44px] rounded-xl border border-[#e3d9cc] bg-[#faf8f5]/70 px-3.5 text-sm outline-none focus:border-[#1a1412] focus:bg-white"
+                    />
+                    <input
+                      type="tel"
+                      required
+                      placeholder="Téléphone *"
+                      value={eventForm.phone}
+                      onChange={(e) => setEventForm({ ...eventForm, phone: e.target.value })}
+                      className="min-h-[44px] rounded-xl border border-[#e3d9cc] bg-[#faf8f5]/70 px-3.5 text-sm outline-none focus:border-[#1a1412] focus:bg-white"
+                    />
+                    <input
+                      type="date"
+                      required
+                      min={getTodayIso()}
+                      value={eventForm.date}
+                      onChange={(e) => setEventForm({ ...eventForm, date: e.target.value })}
+                      className="min-h-[44px] rounded-xl border border-[#e3d9cc] bg-[#faf8f5]/70 px-3.5 text-sm outline-none focus:border-[#1a1412] focus:bg-white"
+                    />
+                    <input
+                      type="number"
+                      min={10}
+                      max={100}
+                      required
+                      placeholder="Nombre de pizzas (ex. 20)"
+                      value={eventForm.pizzas}
+                      onChange={(e) => setEventForm({ ...eventForm, pizzas: Number(e.target.value) })}
+                      className="min-h-[44px] rounded-xl border border-[#e3d9cc] bg-[#faf8f5]/70 px-3.5 text-sm outline-none focus:border-[#1a1412] focus:bg-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Précisions (horaire, préférences végétariennes, livraison…)"
+                      value={eventForm.details}
+                      onChange={(e) => setEventForm({ ...eventForm, details: e.target.value })}
+                      className="min-h-[44px] rounded-xl border border-[#e3d9cc] bg-[#faf8f5]/70 px-3.5 text-sm outline-none focus:border-[#1a1412] focus:bg-white sm:col-span-2"
+                    />
+                    <button
+                      type="submit"
+                      disabled={eventLoading}
+                      className="min-h-[46px] cursor-pointer rounded-full bg-[#b93824] px-6 text-sm font-semibold text-white hover:bg-[#942919] sm:col-span-2"
+                    >
+                      {eventLoading ? 'Envoi…' : 'Envoyer ma demande de devis'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* TAB 4: LA MAISON, AVIS & INFOS PRATIQUES */}
+        {activeTab === 'maison' && (
+          <section className="space-y-12">
+            {/* Craft & Photos */}
+            <div className="grid items-center gap-8 lg:grid-cols-12">
+              <div className="lg:col-span-5">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#b93824]">
+                  La Maison Molino
+                </p>
+                <h2 className="font-editorial mt-1.5 text-4xl font-semibold text-[#1a1412]">
+                  Produits d’Italie & savoir-faire de quartier.
+                </h2>
+                <p className="mt-3 text-sm leading-relaxed text-[#6b5e55]">
+                  Rue Sauffroy, à deux pas de La Fourche, Molino Pizza célèbre la cuisine italienne
+                  généreuse : pâte maturée 48h, mozzarella fior di latte, gorgonzola DOP, burrata
+                  fraîche des Pouilles et desserts maison.
+                </p>
+                <div className="mt-6 grid grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-[#e8dfd3] bg-white p-4">
+                    <Flame className="h-4 w-4 text-[#b93824]" />
+                    <p className="mt-2 text-xs font-bold">Pâte maturée 48h</p>
+                    <p className="mt-1 text-[11px] text-[#6b5e55]">Légère, digeste et alvéolée.</p>
+                  </div>
+                  <div className="rounded-xl border border-[#e8dfd3] bg-white p-4">
+                    <Sparkles className="h-4 w-4 text-[#35543b]" />
+                    <p className="mt-2 text-xs font-bold">Ingrédients DOP</p>
+                    <p className="mt-1 text-[11px] text-[#6b5e55]">Burrata, gorgonzola, olives Taggiasca.</p>
+                  </div>
+                </div>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2 lg:col-span-7">
+                <div className="overflow-hidden rounded-2xl border border-[#e8dfd3] bg-white">
+                  <img
+                    src="/images/signature-burrata.jpg"
+                    alt="Pizza Bresaola Burrata Molino Pizza"
+                    loading="lazy"
+                    className="aspect-[4/3] w-full object-cover"
+                  />
+                  <div className="p-4">
+                    <p className="font-editorial text-xl font-semibold">Bresaola & Burrata</p>
+                    <p className="text-xs text-[#6b5e55]">Notre signature la plus demandée.</p>
+                  </div>
+                </div>
+                <div className="overflow-hidden rounded-2xl border border-[#e8dfd3] bg-white">
+                  <img
+                    src="/images/desserts-molino.jpg"
+                    alt="Tiramisu maison et Cannoli siciliens"
+                    loading="lazy"
+                    className="aspect-[4/3] w-full object-cover"
+                  />
+                  <div className="p-4">
+                    <p className="font-editorial text-xl font-semibold">Tiramisu & Cannoli</p>
+                    <p className="text-xs text-[#6b5e55]">Desserts italiens préparés maison.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Google Reviews */}
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#b93824]">
-                Nous trouver
-              </p>
-              <h2 className="font-editorial mt-2 text-4xl font-semibold text-[#1a1412]">
-                5 Rue Sauffroy, Paris 17e
-              </h2>
-            </div>
-
-            <div className="space-y-3 text-sm text-[#4a3e37]">
-              <p className="flex items-start gap-2.5">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#b93824]" />
-                <span>
-                  Quartier La Fourche / Guy Môquet · Métro Ligne 13 (La Fourche à 3 min, Guy Môquet
-                  à 5 min)
-                </span>
-              </p>
-              <p className="flex items-start gap-2.5">
-                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#b93824]" />
-                <span>{settings.hours_summary}</span>
-              </p>
-              <p className="flex items-center gap-2.5">
-                <Phone className="h-4 w-4 shrink-0 text-[#b93824]" />
-                <a href="tel:0953648754" className="font-semibold text-[#1a1412] hover:text-[#b93824]">
-                  09 53 64 87 54
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-editorial text-3xl font-semibold text-[#1a1412]">
+                  Avis Clients · 4,8 / 5 sur Google
+                </h3>
+                <a
+                  href="https://share.google/yWuRNohwdvT7Nj1nX"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#e3d9cc] bg-white px-4 py-2 text-xs font-semibold hover:border-[#1a1412]"
+                >
+                  <Star className="h-3.5 w-3.5 fill-[#d8a258] text-[#d8a258]" /> Laisser un avis
                 </a>
-              </p>
+              </div>
+              <div className="mt-5 grid gap-4 md:grid-cols-3">
+                {GOOGLE_REVIEWS.map((rev, idx) => (
+                  <article
+                    key={idx}
+                    className="flex flex-col justify-between rounded-2xl border border-[#e8dfd3] bg-white p-5"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <div className="flex gap-0.5">
+                          {Array.from({ length: rev.rating }).map((_, s) => (
+                            <Star key={s} className="h-3.5 w-3.5 fill-[#d8a258] text-[#d8a258]" />
+                          ))}
+                        </div>
+                        <Quote className="h-4 w-4 text-[#e3d9cc]" />
+                      </div>
+                      <p className="mt-3 text-xs leading-relaxed text-[#4f433b]">« {rev.text} »</p>
+                    </div>
+                    <p className="mt-4 border-t border-[#f2ebe2] pt-2.5 text-xs font-bold text-[#1a1412]">
+                      {rev.author}
+                    </p>
+                  </article>
+                ))}
+              </div>
             </div>
 
-            <div className="flex flex-wrap gap-2.5 pt-2">
-              <a
-                href="https://share.google/yWuRNohwdvT7Nj1nX"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#d8c8b6] bg-white px-4 py-2 text-xs font-semibold text-[#1a1412] hover:border-[#b93824]"
-              >
-                <span>Google Maps</span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-              <a
-                href="https://www.ubereats.com/fr/store/molino-pizza-paris-17/OwSXkcTXVMKSIXm7zh0RdQ"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#d8c8b6] bg-white px-4 py-2 text-xs font-semibold text-[#1a1412] hover:border-[#b93824]"
-              >
-                <span>Uber Eats</span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-              <a
-                href="https://deliveroo.fr/fr/menu/paris/guy-moquet/pizza-saveur"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#d8c8b6] bg-white px-4 py-2 text-xs font-semibold text-[#1a1412] hover:border-[#b93824]"
-              >
-                <span>Deliveroo</span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+            {/* Map & Hours */}
+            <div className="grid gap-6 rounded-2xl border border-[#e8dfd3] bg-white p-6 lg:grid-cols-12">
+              <div className="space-y-4 lg:col-span-5">
+                <h3 className="font-editorial text-3xl font-semibold text-[#1a1412]">
+                  5 Rue Sauffroy, Paris 17e
+                </h3>
+                <div className="space-y-2.5 text-sm text-[#4f433b]">
+                  <p className="flex items-start gap-2">
+                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#b93824]" />
+                    <span>Métro La Fourche (3 min) · Guy Môquet (5 min) — Ligne 13</span>
+                  </p>
+                  <p className="flex items-start gap-2">
+                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#b93824]" />
+                    <span>{settings.hours_summary}</span>
+                  </p>
+                  <p className="flex items-center gap-2">
+                    <Phone className="h-4 w-4 shrink-0 text-[#b93824]" />
+                    <a href="tel:0953648754" className="font-semibold text-[#1a1412]">
+                      09 53 64 87 54
+                    </a>
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <a
+                    href="https://share.google/yWuRNohwdvT7Nj1nX"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full border border-[#e3d9cc] px-3.5 py-1.5 text-xs font-semibold hover:border-[#1a1412]"
+                  >
+                    Google Maps <ExternalLink className="h-3 w-3" />
+                  </a>
+                  <a
+                    href="https://www.ubereats.com/fr/store/molino-pizza-paris-17/OwSXkcTXVMKSIXm7zh0RdQ"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full border border-[#e3d9cc] px-3.5 py-1.5 text-xs font-semibold hover:border-[#1a1412]"
+                  >
+                    Uber Eats <ExternalLink className="h-3 w-3" />
+                  </a>
+                  <a
+                    href="https://deliveroo.fr/fr/menu/paris/guy-moquet/pizza-saveur"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full border border-[#e3d9cc] px-3.5 py-1.5 text-xs font-semibold hover:border-[#1a1412]"
+                  >
+                    Deliveroo <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              </div>
+              <div className="overflow-hidden rounded-xl border border-[#e8dfd3] lg:col-span-7">
+                <iframe
+                  title="Carte Molino Pizza — 5 Rue Sauffroy, 75017 Paris"
+                  src="https://www.google.com/maps?q=5+Rue+Sauffroy,+75017+Paris&output=embed"
+                  className="h-[290px] w-full border-0"
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                />
+              </div>
             </div>
-          </div>
+          </section>
+        )}
+      </main>
 
-          <div className="overflow-hidden rounded-3xl border border-[#e5d8c8] bg-white shadow-sm lg:col-span-7">
-            <iframe
-              title="Carte Molino Pizza — 5 Rue Sauffroy, 75017 Paris"
-              src="https://www.google.com/maps?q=5+Rue+Sauffroy,+75017+Paris&output=embed"
-              className="h-[320px] w-full border-0"
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="bg-[#1a1412] py-10 text-[#c7b9ac]">
+      {/* Sober Legal Footer */}
+      <footer className="border-t border-[#e8dfd3] bg-[#161210] py-10 text-[#b8aca1]">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-xs sm:flex-row sm:px-6">
           <div className="flex items-center gap-3">
-            <MolinoLogo size={34} />
-            <div>
-              <span className="font-editorial text-xl font-semibold text-[#faf6f0]">Molino Pizza</span>
-              <span className="ml-2">· 5 Rue Sauffroy, 75017 Paris · 09 53 64 87 54</span>
-            </div>
+            <MolinoLogo size={32} />
+            <span>
+              <strong className="text-[#faf8f5]">Molino Pizza</strong> · 5 Rue Sauffroy, 75017 Paris
+              · 09 53 64 87 54
+            </span>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <Link href="/mentions-legales" className="hover:text-white">
+              Mentions légales · CGV · RGPD & Allergènes
+            </Link>
+            <Link href="/compte" className="hover:text-white">
+              Club Fidélité
+            </Link>
             <Link
               href="/admin"
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3.5 py-1.5 text-xs font-medium text-[#e5d8c8] transition-colors hover:border-[#e5a862] hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-1 text-[#e5d8c8] hover:border-white/40 hover:text-white"
             >
-              <ChefHat className="h-3.5 w-3.5 text-[#e5a862]" />
-              <span>Espace Pizzaiolo</span>
+              <ChefHat className="h-3.5 w-3.5 text-[#dfad6d]" /> Espace Pizzaiolo
             </Link>
           </div>
         </div>
@@ -1433,9 +1252,9 @@ export function StorefrontClient({
             role="dialog"
             aria-modal="true"
             aria-label={`Composer ${formulaItem.name}`}
-            className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-[#faf6f0] shadow-2xl"
+            className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-[#faf8f5] shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-[#e5d8c8] px-5 py-4">
+            <div className="flex items-center justify-between border-b border-[#e8dfd3] px-5 py-4">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#b93824]">
                   Composez votre formule
@@ -1447,7 +1266,7 @@ export function StorefrontClient({
               <button
                 type="button"
                 onClick={() => setFormulaItem(null)}
-                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#dfd1c0] hover:bg-white"
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#e3d9cc] hover:bg-white"
                 aria-label="Fermer"
               >
                 <X className="h-5 w-5" />
@@ -1455,14 +1274,13 @@ export function StorefrontClient({
             </div>
 
             <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
-              {/* Pizzas selection */}
               <div className="space-y-3">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c4f47]">
                   Choisissez vos pizzas ({formulaPizzas.length})
                 </h3>
                 {formulaPizzas.map((selected, idx) => (
                   <div key={idx}>
-                    <label className="mb-1 block text-xs font-medium text-[#665850]">
+                    <label className="mb-1 block text-xs font-medium text-[#6b5e55]">
                       Pizza #{idx + 1}
                     </label>
                     <select
@@ -1472,7 +1290,7 @@ export function StorefrontClient({
                         next[idx] = e.target.value;
                         setFormulaPizzas(next);
                       }}
-                      className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 text-sm outline-none focus:border-[#b93824]"
+                      className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-white px-3.5 text-sm outline-none focus:border-[#1a1412]"
                     >
                       {availablePizzas.map((p) => (
                         <option key={p.id} value={p.name}>
@@ -1484,14 +1302,13 @@ export function StorefrontClient({
                 ))}
               </div>
 
-              {/* Drinks selection */}
               <div className="space-y-3">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c4f47]">
                   Choisissez vos boissons ({formulaDrinks.length})
                 </h3>
                 {formulaDrinks.map((selected, idx) => (
                   <div key={idx}>
-                    <label className="mb-1 block text-xs font-medium text-[#665850]">
+                    <label className="mb-1 block text-xs font-medium text-[#6b5e55]">
                       Boisson #{idx + 1}
                     </label>
                     <select
@@ -1501,7 +1318,7 @@ export function StorefrontClient({
                         next[idx] = e.target.value;
                         setFormulaDrinks(next);
                       }}
-                      className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 text-sm outline-none focus:border-[#b93824]"
+                      className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-white px-3.5 text-sm outline-none focus:border-[#1a1412]"
                     >
                       {availableDrinks.map((d) => (
                         <option key={d.id} value={d.name}>
@@ -1513,7 +1330,6 @@ export function StorefrontClient({
                 ))}
               </div>
 
-              {/* Dessert selection */}
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c4f47]">
                   Dessert inclus
@@ -1528,7 +1344,7 @@ export function StorefrontClient({
                         className={`min-h-[44px] cursor-pointer rounded-xl border px-3 text-xs font-semibold transition-colors ${
                           formulaDessert === des
                             ? 'border-[#35543b] bg-[#35543b] text-white'
-                            : 'border-[#dfd1c0] bg-white text-[#3b2f2a]'
+                            : 'border-[#e3d9cc] bg-white text-[#3b2f2a]'
                         }`}
                       >
                         {des}
@@ -1536,18 +1352,18 @@ export function StorefrontClient({
                     ))}
                   </div>
                 ) : (
-                  <p className="mt-2 rounded-xl border border-[#e5d8c8] bg-white px-3.5 py-3 text-sm font-semibold text-[#1a1412]">
+                  <p className="mt-2 rounded-xl border border-[#e8dfd3] bg-white px-3.5 py-3 text-sm font-semibold">
                     Pizza au Nutella (26 cm) incluse
                   </p>
                 )}
               </div>
             </div>
 
-            <div className="border-t border-[#e5d8c8] bg-white px-5 py-4">
+            <div className="border-t border-[#e8dfd3] bg-white px-5 py-4">
               <button
                 type="button"
                 onClick={confirmFormula}
-                className="flex min-h-[48px] w-full cursor-pointer items-center justify-between rounded-full bg-[#b93824] px-6 py-3 text-sm font-semibold text-white hover:bg-[#942919]"
+                className="flex min-h-[46px] w-full cursor-pointer items-center justify-between rounded-full bg-[#b93824] px-6 text-sm font-semibold text-white hover:bg-[#942919]"
               >
                 <span>Ajouter la formule au panier</span>
                 <span className="tabular-nums">{formatPrice(formulaItem.price)}</span>
@@ -1564,9 +1380,9 @@ export function StorefrontClient({
             role="dialog"
             aria-modal="true"
             aria-label={`Personnaliser ${customizingItem.name}`}
-            className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-[#faf6f0] shadow-2xl"
+            className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-[#faf8f5] shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-[#e5d8c8] px-5 py-4">
+            <div className="flex items-center justify-between border-b border-[#e8dfd3] px-5 py-4">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#b93824]">
                   Personnalisation
@@ -1578,7 +1394,7 @@ export function StorefrontClient({
               <button
                 type="button"
                 onClick={() => setCustomizingItem(null)}
-                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#dfd1c0] hover:bg-white"
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#e3d9cc] hover:bg-white"
                 aria-label="Fermer"
               >
                 <X className="h-5 w-5" />
@@ -1586,7 +1402,6 @@ export function StorefrontClient({
             </div>
 
             <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
-              {/* Remove ingredients */}
               {customizingItem.ingredients && customizingItem.ingredients.trim().length > 0 && (
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c4f47]">
@@ -1611,7 +1426,7 @@ export function StorefrontClient({
                             className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
                               checked
                                 ? 'border-[#b93824] bg-[#b93824] text-white line-through'
-                                : 'border-[#dfd1c0] bg-white text-[#3b2f2a] hover:border-[#b93824]'
+                                : 'border-[#e3d9cc] bg-white text-[#3b2f2a] hover:border-[#b93824]'
                             }`}
                           >
                             Sans {ing}
@@ -1622,7 +1437,6 @@ export function StorefrontClient({
                 </div>
               )}
 
-              {/* Paid Toppings */}
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c4f47]">
                   Ajouter des suppléments
@@ -1641,8 +1455,8 @@ export function StorefrontClient({
                         }
                         className={`flex cursor-pointer items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs font-medium transition-colors ${
                           checked
-                            ? 'border-[#35543b] bg-[#ebf3ec] text-[#1a1412]'
-                            : 'border-[#e5d8c8] bg-white text-[#3b2f2a] hover:border-[#cfa982]'
+                            ? 'border-[#35543b] bg-[#edf4ee] text-[#1a1412]'
+                            : 'border-[#e8dfd3] bg-white text-[#3b2f2a] hover:border-[#cbbba8]'
                         }`}
                       >
                         <span>{t.name}</span>
@@ -1655,7 +1469,6 @@ export function StorefrontClient({
                 </div>
               </div>
 
-              {/* Cooking preference */}
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c4f47]">
                   Cuisson / Découpe
@@ -1669,7 +1482,7 @@ export function StorefrontClient({
                       className={`cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                         cookingPref === opt
                           ? 'border-[#1a1412] bg-[#1a1412] text-white'
-                          : 'border-[#dfd1c0] bg-white text-[#4a3e37]'
+                          : 'border-[#e3d9cc] bg-white text-[#4a3e37]'
                       }`}
                     >
                       {opt}
@@ -1679,11 +1492,11 @@ export function StorefrontClient({
               </div>
             </div>
 
-            <div className="border-t border-[#e5d8c8] bg-white px-5 py-4">
+            <div className="border-t border-[#e8dfd3] bg-white px-5 py-4">
               <button
                 type="button"
                 onClick={confirmCustomize}
-                className="flex min-h-[48px] w-full cursor-pointer items-center justify-between rounded-full bg-[#b93824] px-6 py-3 text-sm font-semibold text-white hover:bg-[#942919]"
+                className="flex min-h-[46px] w-full cursor-pointer items-center justify-between rounded-full bg-[#b93824] px-6 text-sm font-semibold text-white hover:bg-[#942919]"
               >
                 <span>Ajouter au panier</span>
                 <span className="tabular-nums">{formatPrice(customizingTotal)}</span>
@@ -1697,24 +1510,24 @@ export function StorefrontClient({
       {cartOpen && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs">
           <div
-            className="flex h-full w-full max-w-md flex-col bg-[#faf6f0] shadow-2xl"
+            className="flex h-full w-full max-w-md flex-col bg-[#faf8f5] shadow-2xl"
             role="dialog"
             aria-modal="true"
             aria-label="Panier de commande"
           >
-            <div className="flex items-center justify-between border-b border-[#e5d8c8] px-5 py-4">
+            <div className="flex items-center justify-between border-b border-[#e8dfd3] px-5 py-4">
               <div>
                 <h2 className="font-editorial text-2xl font-semibold text-[#1a1412]">
                   Votre commande
                 </h2>
-                <p className="text-xs text-[#665850]">
+                <p className="text-xs text-[#6b5e55]">
                   Préparation estimée : ~{settings.prep_time_minutes} min
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setCartOpen(false)}
-                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#dfd1c0] text-[#1a1412] hover:bg-white"
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#e3d9cc] hover:bg-white"
                 aria-label="Fermer le panier"
               >
                 <X className="h-5 w-5" />
@@ -1723,17 +1536,14 @@ export function StorefrontClient({
 
             <div className="flex-1 overflow-y-auto px-5 py-5">
               {confirmedOrder ? (
-                <div className="rounded-2xl border border-[#35543b]/30 bg-[#ebf3ec] p-6 text-center">
-                  <CheckCircle2 className="mx-auto h-12 w-12 text-[#35543b]" />
+                <div className="rounded-2xl border border-[#35543b]/30 bg-[#edf4ee] p-6 text-center">
+                  <CheckCircle2 className="mx-auto h-11 w-11 text-[#35543b]" />
                   <h3 className="font-editorial mt-3 text-3xl font-semibold text-[#1a1412]">
                     Commande envoyée !
                   </h3>
                   <p className="mt-2 text-sm text-[#3f342e]">
-                    Reçu n°{' '}
-                    <strong className="font-mono text-[#1a1412]">{confirmedOrder.order_code}</strong>
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-[#b93824]">
-                    Total : {formatPrice(confirmedOrder.total)}
+                    Reçu n° <strong className="font-mono">{confirmedOrder.order_code}</strong> ·{' '}
+                    <strong className="text-[#b93824]">{formatPrice(confirmedOrder.total)}</strong>
                   </p>
 
                   <div className="mt-5 flex flex-col gap-2.5">
@@ -1753,7 +1563,7 @@ export function StorefrontClient({
                     )}
                     <Link
                       href={`/suivi/${confirmedOrder.order_code}`}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#1a1412] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#b93824]"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#1a1412] px-5 text-xs font-semibold text-white hover:bg-[#b93824]"
                     >
                       <Receipt className="h-4 w-4" /> Voir mon reçu & suivi en direct
                     </Link>
@@ -1764,7 +1574,7 @@ export function StorefrontClient({
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-sky-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-sky-700"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-sky-600 px-5 text-xs font-semibold text-white hover:bg-sky-700"
                       >
                         <Send className="h-4 w-4" /> Recevoir le suivi sur Telegram
                       </a>
@@ -1773,10 +1583,8 @@ export function StorefrontClient({
                 </div>
               ) : cartLines.length === 0 ? (
                 <div className="py-16 text-center">
-                  <ShoppingBag className="mx-auto h-10 w-10 text-[#c5b5a5]" />
-                  <p className="mt-3 text-sm font-medium text-[#5c4f47]">
-                    Votre panier est encore vide.
-                  </p>
+                  <ShoppingBag className="mx-auto h-10 w-10 text-[#c9bcb0]" />
+                  <p className="mt-3 text-sm text-[#6b5e55]">Votre panier est encore vide.</p>
                   <button
                     type="button"
                     onClick={() => setCartOpen(false)}
@@ -1786,8 +1594,8 @@ export function StorefrontClient({
                   </button>
                 </div>
               ) : (
-                <form id="checkout-form" onSubmit={submitOrder} className="space-y-5">
-                  <ul className="divide-y divide-[#e5d8c8] rounded-2xl border border-[#e5d8c8] bg-white px-4">
+                <form id="checkout-form" onSubmit={submitOrder} className="space-y-4">
+                  <ul className="divide-y divide-[#efe7dd] rounded-2xl border border-[#e8dfd3] bg-white px-4">
                     {cartLines.map((line) => {
                       const unit =
                         line.item.price + line.extras.reduce((s, e) => s + e.price, 0);
@@ -1806,9 +1614,9 @@ export function StorefrontClient({
                               </p>
                             )}
                             {line.cooking !== 'Normale' && (
-                              <p className="mt-0.5 text-[11px] text-[#665850]">{line.cooking}</p>
+                              <p className="mt-0.5 text-[11px] text-[#6b5e55]">{line.cooking}</p>
                             )}
-                            <p className="mt-1 text-xs tabular-nums text-[#665850]">
+                            <p className="mt-1 text-xs tabular-nums text-[#6b5e55]">
                               {formatPrice(unit)} × {line.quantity}
                             </p>
                           </div>
@@ -1816,12 +1624,12 @@ export function StorefrontClient({
                             <button
                               type="button"
                               onClick={() => updateLineQty(line.key, -1)}
-                              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#dfd1c0] hover:bg-[#f4ece1]"
+                              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#e3d9cc] hover:bg-[#f4ece1]"
                               aria-label="Moins"
                             >
                               <Minus className="h-3.5 w-3.5" />
                             </button>
-                            <span className="w-6 text-center text-sm font-bold tabular-nums">
+                            <span className="w-5 text-center text-sm font-bold tabular-nums">
                               {line.quantity}
                             </span>
                             <button
@@ -1838,11 +1646,10 @@ export function StorefrontClient({
                     })}
                   </ul>
 
-                  {/* Smart Upsell Suggestions */}
                   {upsellItems.length > 0 && (
-                    <div className="rounded-2xl border border-[#e5d8c8] bg-[#f4ece1]/80 p-3.5">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#8c5a23]">
-                        Complétez votre repas en 1 clic
+                    <div className="rounded-2xl border border-[#e8dfd3] bg-[#f4efe7] p-3.5">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#7c5529]">
+                        Complétez votre repas
                       </p>
                       <div className="mt-2 space-y-2">
                         {upsellItems.map((u) => (
@@ -1867,148 +1674,96 @@ export function StorefrontClient({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#e5d8c8] bg-white p-1.5">
+                  <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#e8dfd3] bg-white p-1.5">
                     <button
                       type="button"
                       onClick={() => setOrderType('pickup')}
-                      className={`inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors ${
-                        orderType === 'pickup'
-                          ? 'bg-[#1a1412] text-white'
-                          : 'text-[#5c4f47] hover:bg-[#faf6f0]'
+                      className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold ${
+                        orderType === 'pickup' ? 'bg-[#1a1412] text-white' : 'text-[#5c4f47]'
                       }`}
                     >
-                      <Store className="h-4 w-4" /> À emporter
+                      <Store className="h-3.5 w-3.5" /> À emporter
                     </button>
                     <button
                       type="button"
                       onClick={() => setOrderType('delivery')}
-                      className={`inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors ${
-                        orderType === 'delivery'
-                          ? 'bg-[#1a1412] text-white'
-                          : 'text-[#5c4f47] hover:bg-[#faf6f0]'
+                      className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold ${
+                        orderType === 'delivery' ? 'bg-[#1a1412] text-white' : 'text-[#5c4f47]'
                       }`}
                     >
-                      <Truck className="h-4 w-4" /> Livraison Paris 17
+                      <Truck className="h-3.5 w-3.5" /> Livraison
                     </button>
                   </div>
 
                   <div className="space-y-3">
-                    <div>
-                      <label htmlFor="ord-name" className="mb-1 block text-xs font-semibold text-[#5c4f47]">
-                        Nom complet *
-                      </label>
-                      <input
-                        id="ord-name"
-                        type="text"
-                        required
-                        placeholder="Votre nom"
-                        value={orderForm.customer_name}
-                        onChange={(e) =>
-                          setOrderForm({ ...orderForm, customer_name: e.target.value })
-                        }
-                        className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 py-2 text-sm outline-none focus:border-[#b93824]"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="ord-phone" className="mb-1 block text-xs font-semibold text-[#5c4f47]">
-                        Téléphone *
-                      </label>
-                      <input
-                        id="ord-phone"
-                        type="tel"
-                        required
-                        placeholder="06 12 34 56 78"
-                        value={orderForm.customer_phone}
-                        onChange={(e) =>
-                          setOrderForm({ ...orderForm, customer_phone: e.target.value })
-                        }
-                        className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 py-2 text-sm outline-none focus:border-[#b93824]"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="ord-email" className="mb-1 block text-xs font-semibold text-[#5c4f47]">
-                        Email (reçu & suivi par mail)
-                      </label>
-                      <input
-                        id="ord-email"
-                        type="email"
-                        placeholder="vous@exemple.fr"
-                        value={orderForm.customer_email}
-                        onChange={(e) =>
-                          setOrderForm({ ...orderForm, customer_email: e.target.value })
-                        }
-                        className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 py-2 text-sm outline-none focus:border-[#b93824]"
-                      />
-                    </div>
-
+                    <input
+                      type="text"
+                      required
+                      placeholder="Nom complet *"
+                      value={orderForm.customer_name}
+                      onChange={(e) => setOrderForm({ ...orderForm, customer_name: e.target.value })}
+                      className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-white px-3.5 text-sm outline-none focus:border-[#1a1412]"
+                    />
+                    <input
+                      type="tel"
+                      required
+                      placeholder="Téléphone *"
+                      value={orderForm.customer_phone}
+                      onChange={(e) => setOrderForm({ ...orderForm, customer_phone: e.target.value })}
+                      className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-white px-3.5 text-sm outline-none focus:border-[#1a1412]"
+                    />
+                    <input
+                      type="email"
+                      placeholder="Email (reçu automatique)"
+                      value={orderForm.customer_email}
+                      onChange={(e) => setOrderForm({ ...orderForm, customer_email: e.target.value })}
+                      className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-white px-3.5 text-sm outline-none focus:border-[#1a1412]"
+                    />
                     {orderType === 'delivery' && (
-                      <div>
-                        <label htmlFor="ord-addr" className="mb-1 block text-xs font-semibold text-[#5c4f47]">
-                          Adresse de livraison (Paris 17e / 18e / 8e / Clichy / Levallois) *
-                        </label>
-                        <input
-                          id="ord-addr"
-                          type="text"
-                          required
-                          placeholder="Numéro, rue, code postal, étage / digicode"
-                          value={orderForm.delivery_address}
-                          onChange={(e) =>
-                            setOrderForm({ ...orderForm, delivery_address: e.target.value })
-                          }
-                          className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 py-2 text-sm outline-none focus:border-[#b93824]"
-                        />
-                      </div>
-                    )}
-
-                    <div>
-                      <label htmlFor="ord-time" className="mb-1 block text-xs font-semibold text-[#5c4f47]">
-                        Créneau souhaité
-                      </label>
-                      <select
-                        id="ord-time"
-                        value={orderForm.requested_time}
-                        onChange={(e) =>
-                          setOrderForm({ ...orderForm, requested_time: e.target.value })
-                        }
-                        className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 py-2 text-sm outline-none focus:border-[#b93824]"
-                      >
-                        {TIME_SLOTS_ORDER.map((slot) => (
-                          <option key={slot} value={slot}>
-                            {slot}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label htmlFor="ord-notes" className="mb-1 block text-xs font-semibold text-[#5c4f47]">
-                        Instructions cuisine (optionnel)
-                      </label>
                       <input
-                        id="ord-notes"
                         type="text"
-                        placeholder="Ex. Code porte, choix formule, couverts…"
-                        value={orderForm.notes}
-                        onChange={(e) => setOrderForm({ ...orderForm, notes: e.target.value })}
-                        className="min-h-[44px] w-full rounded-xl border border-[#dfd1c0] bg-white px-3.5 py-2 text-sm outline-none focus:border-[#b93824]"
+                        required
+                        placeholder="Adresse livraison (Paris 17/18/8, Clichy, Levallois) *"
+                        value={orderForm.delivery_address}
+                        onChange={(e) =>
+                          setOrderForm({ ...orderForm, delivery_address: e.target.value })
+                        }
+                        className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-white px-3.5 text-sm outline-none focus:border-[#1a1412]"
                       />
-                    </div>
+                    )}
+                    <select
+                      value={orderForm.requested_time}
+                      onChange={(e) =>
+                        setOrderForm({ ...orderForm, requested_time: e.target.value })
+                      }
+                      className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-white px-3.5 text-sm outline-none focus:border-[#1a1412]"
+                    >
+                      {TIME_SLOTS_ORDER.map((slot) => (
+                        <option key={slot} value={slot}>
+                          Créneau : {slot}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="Instructions cuisine (optionnel)"
+                      value={orderForm.notes}
+                      onChange={(e) => setOrderForm({ ...orderForm, notes: e.target.value })}
+                      className="min-h-[44px] w-full rounded-xl border border-[#e3d9cc] bg-white px-3.5 text-sm outline-none focus:border-[#1a1412]"
+                    />
 
                     {/* Promo Code */}
-                    <div className="rounded-xl border border-[#e5d8c8] bg-white p-3">
-                      <label htmlFor="ord-promo" className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-[#5c4f47]">
+                    <div className="rounded-xl border border-[#e8dfd3] bg-white p-3">
+                      <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-[#5c4f47]">
                         <Tag className="h-3.5 w-3.5 text-[#b93824]" /> Code promo (ex. DIRECT10)
                       </label>
                       <div className="flex gap-2">
                         <input
-                          id="ord-promo"
                           type="text"
                           placeholder="DIRECT10"
                           value={promoInput}
                           onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-                          className="min-h-[40px] flex-1 rounded-lg border border-[#dfd1c0] px-3 font-mono text-xs uppercase outline-none focus:border-[#b93824]"
+                          className="min-h-[38px] flex-1 rounded-lg border border-[#e3d9cc] px-3 font-mono text-xs uppercase outline-none focus:border-[#1a1412]"
                         />
                         <button
                           type="button"
@@ -2029,27 +1784,22 @@ export function StorefrontClient({
                       )}
                     </div>
 
-                    {/* Optional Stripe Online Payment */}
                     {stripeEnabled && (
-                      <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#e5d8c8] bg-white p-1.5">
+                      <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#e8dfd3] bg-white p-1.5">
                         <button
                           type="button"
                           onClick={() => setPaymentMethod('onsite')}
-                          className={`min-h-[40px] cursor-pointer rounded-lg text-xs font-semibold ${
-                            paymentMethod === 'onsite'
-                              ? 'bg-[#1a1412] text-white'
-                              : 'text-[#5c4f47]'
+                          className={`min-h-[38px] cursor-pointer rounded-lg text-xs font-semibold ${
+                            paymentMethod === 'onsite' ? 'bg-[#1a1412] text-white' : 'text-[#5c4f47]'
                           }`}
                         >
-                          Payer sur place
+                          Sur place
                         </button>
                         <button
                           type="button"
                           onClick={() => setPaymentMethod('stripe')}
-                          className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-lg text-xs font-semibold ${
-                            paymentMethod === 'stripe'
-                              ? 'bg-[#1a1412] text-white'
-                              : 'text-[#5c4f47]'
+                          className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-lg text-xs font-semibold ${
+                            paymentMethod === 'stripe' ? 'bg-[#1a1412] text-white' : 'text-[#5c4f47]'
                           }`}
                         >
                           <CreditCard className="h-3.5 w-3.5" /> CB / Apple Pay
@@ -2059,19 +1809,19 @@ export function StorefrontClient({
                   </div>
 
                   {orderError && (
-                    <p className="text-sm font-medium text-[#b93824]" role="alert">
-                      {orderError}
-                    </p>
+                    <p className="text-xs font-semibold text-[#b93824]">{orderError}</p>
                   )}
                 </form>
               )}
             </div>
 
             {cartLines.length > 0 && !confirmedOrder && (
-              <div className="border-t border-[#e5d8c8] bg-white px-5 py-4">
+              <div className="border-t border-[#e8dfd3] bg-white px-5 py-4">
                 {appliedPromo && (
                   <div className="mb-1 flex items-center justify-between text-xs font-semibold text-[#35543b]">
-                    <span>Remise {appliedPromo.code} (-{appliedPromo.percent}%)</span>
+                    <span>
+                      Remise {appliedPromo.code} (-{appliedPromo.percent}%)
+                    </span>
                     <span className="tabular-nums">-{formatPrice(cartTotal - finalTotal)}</span>
                   </div>
                 )}
@@ -2083,7 +1833,7 @@ export function StorefrontClient({
                   type="submit"
                   form="checkout-form"
                   disabled={orderLoading}
-                  className="min-h-[48px] w-full cursor-pointer rounded-full bg-[#b93824] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#942919] disabled:opacity-50"
+                  className="min-h-[46px] w-full cursor-pointer rounded-full bg-[#b93824] px-6 text-sm font-semibold text-white hover:bg-[#942919] disabled:opacity-50"
                 >
                   {orderLoading
                     ? 'Envoi en cuisine…'
